@@ -1,4 +1,5 @@
 ### CUSTOM ###
+.worktrees
 application-local.yml
 tmp
 
