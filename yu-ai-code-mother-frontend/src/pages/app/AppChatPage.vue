@@ -1,26 +1,28 @@
 <template>
   <div id="appChatPage">
-    <!-- 顶部栏 -->
-    <div class="header-bar">
+    <header class="header-bar">
       <div class="header-left">
+        <button class="model-switch" type="button">
+          鱼 AI Code Lite
+          <span>⌄</span>
+        </button>
+        <span class="header-divider"></span>
         <h1 class="app-name">{{ appInfo?.appName || '网站生成器' }}</h1>
         <a-tag v-if="appInfo?.codeGenType" color="blue" class="code-gen-type-tag">
           {{ formatCodeGenType(appInfo.codeGenType) }}
         </a-tag>
       </div>
       <div class="header-right">
-        <a-button type="default" @click="showAppDetail">
+        <a-button shape="circle" aria-label="应用详情" @click="showAppDetail">
           <template #icon>
             <InfoCircleOutlined />
           </template>
-          应用详情
         </a-button>
         <a-button
-            type="primary"
-            ghost
-            @click="downloadCode"
-            :loading="downloading"
-            :disabled="!isOwner"
+          type="default"
+          @click="downloadCode"
+          :loading="downloading"
+          :disabled="!isOwner"
         >
           <template #icon>
             <DownloadOutlined />
@@ -34,19 +36,20 @@
           部署
         </a-button>
       </div>
-    </div>
+    </header>
 
-    <!-- 主要内容区域 -->
     <div class="main-content">
-      <!-- 左侧对话区域 -->
       <div class="chat-section">
-        <!-- 消息区域 -->
         <div class="messages-container" ref="messagesContainer">
-          <!-- 加载更多按钮 -->
           <div v-if="hasMoreHistory" class="load-more-container">
             <a-button type="link" @click="loadMoreHistory" :loading="loadingHistory" size="small">
               加载更多历史消息
             </a-button>
+          </div>
+          <div v-if="messages.length === 0 && !isGenerating" class="empty-chat">
+            <div class="empty-logo">AI</div>
+            <h2>把想法交给鱼 AI</h2>
+            <p>描述目标、页面、风格和功能，生成后可在右侧实时预览并继续修改。</p>
           </div>
           <div v-for="(message, index) in messages" :key="index" class="message-item">
             <div v-if="message.type === 'user'" class="user-message">
@@ -63,20 +66,19 @@
                 <MarkdownRenderer v-if="message.content" :content="message.content" />
                 <div v-if="message.loading" class="loading-indicator">
                   <a-spin size="small" />
-                  <span>AI 正在思考...</span>
+                  <span>正在生成和整理代码...</span>
                 </div>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- 选中元素信息展示 -->
         <a-alert
-            v-if="selectedElementInfo"
-            class="selected-element-alert"
-            type="info"
-            closable
-            @close="clearSelectedElement"
+          v-if="selectedElementInfo"
+          class="selected-element-alert"
+          type="info"
+          closable
+          @close="clearSelectedElement"
         >
           <template #message>
             <div class="selected-element-info">
@@ -108,109 +110,150 @@
           </template>
         </a-alert>
 
-        <!-- 用户消息输入框 -->
         <div class="input-container">
           <div class="input-wrapper">
             <a-tooltip v-if="!isOwner" title="无法在别人的作品下对话哦~" placement="top">
               <a-textarea
-                  v-model:value="userInput"
-                  :placeholder="getInputPlaceholder()"
-                  :rows="4"
-                  :maxlength="1000"
-                  @keydown.enter.prevent="sendMessage"
-                  :disabled="isGenerating || !isOwner"
+                v-model:value="userInput"
+                :placeholder="getInputPlaceholder()"
+                :rows="3"
+                :maxlength="1000"
+                @keydown.enter.prevent="sendMessage"
+                :disabled="isGenerating || !isOwner"
               />
             </a-tooltip>
             <a-textarea
-                v-else
-                v-model:value="userInput"
-                :placeholder="getInputPlaceholder()"
-                :rows="4"
-                :maxlength="1000"
-                @keydown.enter.prevent="sendMessage"
-                :disabled="isGenerating"
+              v-else
+              v-model:value="userInput"
+              :placeholder="getInputPlaceholder()"
+              :rows="3"
+              :maxlength="1000"
+              @keydown.enter.prevent="sendMessage"
+              :disabled="isGenerating"
             />
             <div class="input-actions">
+              <a-button shape="circle" aria-label="添加上下文">
+                <PlusOutlined />
+              </a-button>
+              <a-button class="computer-chip">
+                <DesktopOutlined />
+                云电脑
+                <span>新</span>
+              </a-button>
               <a-button
-                  type="primary"
-                  @click="sendMessage"
-                  :loading="isGenerating"
-                  :disabled="!isOwner"
+                type="primary"
+                shape="circle"
+                aria-label="发送消息"
+                @click="sendMessage"
+                :loading="isGenerating"
+                :disabled="!isOwner || !userInput.trim()"
               >
                 <template #icon>
-                  <SendOutlined />
+                  <ArrowUpOutlined />
                 </template>
               </a-button>
             </div>
           </div>
         </div>
       </div>
-      <!-- 右侧网页展示区域 -->
+
       <div class="preview-section">
         <div class="preview-header">
-          <h3>生成后的网页展示</h3>
+          <div class="panel-tabs" aria-label="工作区视图">
+            <button
+              class="panel-tab"
+              :class="{ 'panel-tab--active': activeWorkspaceTab === 'preview' }"
+              type="button"
+              @click="activeWorkspaceTab = 'preview'"
+            >
+              <DesktopOutlined />
+              预览
+            </button>
+            <button
+              class="panel-tab"
+              :class="{ 'panel-tab--active': activeWorkspaceTab === 'code' }"
+              type="button"
+              @click="activeWorkspaceTab = 'code'"
+            >
+              <CodeOutlined />
+              代码
+            </button>
+          </div>
           <div class="preview-actions">
+            <a-button v-if="previewUrl" class="url-pill" @click="openInNewTab">
+              <HomeOutlined />
+              /
+              <ExportOutlined />
+            </a-button>
             <a-button
-                v-if="isOwner && previewUrl"
-                type="link"
-                :danger="isEditMode"
-                @click="toggleEditMode"
-                :class="{ 'edit-mode-active': isEditMode }"
-                style="padding: 0; height: auto; margin-right: 12px"
+              v-if="isOwner && previewUrl"
+              :danger="isEditMode"
+              @click="toggleEditMode"
+              :class="{ 'edit-mode-active': isEditMode }"
             >
               <template #icon>
                 <EditOutlined />
               </template>
-              {{ isEditMode ? '退出编辑' : '编辑模式' }}
-            </a-button>
-            <a-button v-if="previewUrl" type="link" @click="openInNewTab">
-              <template #icon>
-                <ExportOutlined />
-              </template>
-              新窗口打开
+              {{ isEditMode ? '退出编辑' : '编辑' }}
             </a-button>
           </div>
         </div>
-        <div class="preview-content">
+        <div v-if="activeWorkspaceTab === 'preview'" class="preview-content">
           <div v-if="!previewUrl && !isGenerating" class="preview-placeholder">
-            <div class="placeholder-icon">🌐</div>
-            <p>网站文件生成完成后将在这里展示</p>
+            <div class="placeholder-icon">
+              <GlobalOutlined />
+            </div>
+            <h3>等待生成预览</h3>
+            <p>网站文件生成完成后会在这里展示，你可以继续对话或进入编辑模式。</p>
           </div>
           <div v-else-if="isGenerating" class="preview-loading">
             <a-spin size="large" />
             <p>正在生成网站...</p>
           </div>
           <iframe
-              v-else
-              :src="previewUrl"
-              class="preview-iframe"
-              frameborder="0"
-              @load="onIframeLoad"
+            v-else
+            :src="previewUrl"
+            class="preview-iframe"
+            frameborder="0"
+            @load="onIframeLoad"
           ></iframe>
+        </div>
+        <div v-else class="code-workspace">
+          <aside class="code-tree" aria-label="代码文件">
+            <div class="code-tree-title">client</div>
+            <div class="code-tree-item code-tree-item--open">src</div>
+            <div class="code-tree-item">components</div>
+            <div class="code-tree-item">pages</div>
+            <div class="code-tree-file code-tree-file--active">App.vue</div>
+            <div class="code-tree-file">main.ts</div>
+            <div class="code-tree-file">index.html</div>
+          </aside>
+          <section class="code-editor" aria-label="代码预览">
+            <div class="code-editor-path">client / src / App.vue</div>
+            <pre><code>{{ codePanelContent }}</code></pre>
+          </section>
         </div>
       </div>
     </div>
 
-    <!-- 应用详情弹窗 -->
     <AppDetailModal
-        v-model:open="appDetailVisible"
-        :app="appInfo"
-        :show-actions="isOwner || isAdmin"
-        @edit="editApp"
-        @delete="deleteApp"
+      v-model:open="appDetailVisible"
+      :app="appInfo"
+      :show-actions="isOwner || isAdmin"
+      @edit="editApp"
+      @delete="deleteApp"
     />
 
-    <!-- 部署成功弹窗 -->
     <DeploySuccessModal
-        v-model:open="deployModalVisible"
-        :deploy-url="deployUrl"
-        @open-site="openDeployedSite"
+      v-model:open="deployModalVisible"
+      :deploy-url="deployUrl"
+      @open-site="openDeployedSite"
     />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, nextTick, onUnmounted, computed } from 'vue'
+import { ref, onMounted, nextTick, onUnmounted, computed, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/loginUser'
@@ -231,12 +274,17 @@ import { API_BASE_URL, getStaticPreviewUrl } from '@/config/env'
 import { VisualEditor, type ElementInfo } from '@/utils/visualEditor'
 
 import {
+  ArrowUpOutlined,
   CloudUploadOutlined,
-  SendOutlined,
+  CodeOutlined,
+  DesktopOutlined,
   ExportOutlined,
+  GlobalOutlined,
+  HomeOutlined,
   InfoCircleOutlined,
   DownloadOutlined,
   EditOutlined,
+  PlusOutlined,
 } from '@ant-design/icons-vue'
 
 const route = useRoute()
@@ -269,6 +317,21 @@ const historyLoaded = ref(false)
 // 预览相关
 const previewUrl = ref('')
 const previewReady = ref(false)
+const activeWorkspaceTab = ref<'preview' | 'code'>('preview')
+const codePanelContent = computed(() => {
+  const type = appInfo.value?.codeGenType ? formatCodeGenType(appInfo.value.codeGenType) : '待生成'
+  return [
+    '<template>',
+    `  <!-- ${appInfo.value?.appName || '应用'} · ${type} -->`,
+    '  <router-view />',
+    '</template>',
+    '',
+    '<script setup lang="ts">',
+    '// 代码生成完成后，可通过“下载代码”获取完整项目文件。',
+    '// 后续接入文件读取接口后，这里将展示真实文件内容。',
+    '<' + '/script>',
+  ].join('\n')
+})
 
 // 部署相关
 const deploying = ref(false)
@@ -298,6 +361,22 @@ const isAdmin = computed(() => {
 
 // 应用详情相关
 const appDetailVisible = ref(false)
+
+const resetPageState = () => {
+  messages.value = []
+  userInput.value = ''
+  isGenerating.value = false
+  loadingHistory.value = false
+  hasMoreHistory.value = false
+  lastCreateTime.value = undefined
+  historyLoaded.value = false
+  previewUrl.value = ''
+  previewReady.value = false
+  activeWorkspaceTab.value = 'preview'
+  isEditMode.value = false
+  selectedElementInfo.value = null
+  visualEditor.clearSelection()
+}
 
 // 显示应用详情
 const showAppDetail = () => {
@@ -740,6 +819,17 @@ onMounted(() => {
   })
 })
 
+watch(
+  () => route.params.id,
+  async (newId, oldId) => {
+    if (!newId || newId === oldId) {
+      return
+    }
+    resetPageState()
+    await fetchAppInfo()
+  },
+)
+
 // 清理资源
 onUnmounted(() => {
   // EventSource 会在组件卸载时自动清理
@@ -751,309 +841,533 @@ onUnmounted(() => {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  padding: 16px;
-  background: #fdfdfd;
+  padding: 10px 10px 10px 0;
+  background: var(--manus-bg);
+  overflow: hidden;
 }
 
-/* 顶部栏 */
 .header-bar {
+  height: 44px;
+  flex: none;
   display: flex;
+  align-items: center;
   justify-content: space-between;
-  align-items: center;
-  padding: 12px 16px;
+  gap: 16px;
+  padding: 0 12px 8px 18px;
 }
 
-.header-left {
+.header-left,
+.header-right {
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
 }
 
-.code-gen-type-tag {
-  font-size: 12px;
+.model-switch {
+  border: 0;
+  background: transparent;
+  color: var(--manus-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 16px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.model-switch span,
+.header-divider {
+  color: var(--manus-text-muted);
+}
+
+.header-divider {
+  width: 1px;
+  height: 18px;
+  background: var(--manus-border);
 }
 
 .app-name {
   margin: 0;
-  font-size: 18px;
+  max-width: 32vw;
+  color: var(--manus-text);
+  font-size: 14px;
   font-weight: 600;
-  color: #1a1a1a;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.header-right {
-  display: flex;
-  gap: 12px;
+.code-gen-type-tag {
+  margin-inline-end: 0;
+  font-size: 12px;
 }
 
-/* 主要内容区域 */
 .main-content {
+  min-height: 0;
   flex: 1;
-  display: flex;
-  gap: 16px;
-  padding: 8px;
+  display: grid;
+  grid-template-columns: minmax(420px, 0.9fr) minmax(520px, 1.25fr);
+  gap: 10px;
   overflow: hidden;
 }
 
-/* 左侧对话区域 */
-.chat-section {
-  flex: 2;
+.chat-section,
+.preview-section {
+  min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
-  background: white;
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
   overflow: hidden;
+  border: 1px solid var(--manus-border);
+  border-radius: var(--manus-radius-lg);
+  background: var(--manus-surface);
+}
+
+.chat-section {
+  border-color: transparent;
+  background: transparent;
 }
 
 .messages-container {
-  flex: 0.9;
-  padding: 16px;
+  min-height: 0;
+  flex: 1;
+  padding: 14px 18px;
   overflow-y: auto;
   scroll-behavior: smooth;
 }
 
-.message-item {
-  margin-bottom: 12px;
-}
-
-.user-message {
-  display: flex;
-  justify-content: flex-end;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.ai-message {
-  display: flex;
-  justify-content: flex-start;
-  align-items: flex-start;
-  gap: 8px;
-}
-
-.message-content {
-  max-width: 70%;
-  padding: 12px 16px;
-  border-radius: 12px;
-  line-height: 1.5;
-  word-wrap: break-word;
-}
-
-.user-message .message-content {
-  background: #1890ff;
-  color: white;
-}
-
-.ai-message .message-content {
-  background: #f5f5f5;
-  color: #1a1a1a;
-  padding: 8px 12px;
-}
-
-.message-avatar {
-  flex-shrink: 0;
-}
-
-.loading-indicator {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  color: #666;
-}
-
-/* 加载更多按钮 */
-.load-more-container {
+.empty-chat {
+  min-height: 42vh;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 10px;
   text-align: center;
-  padding: 8px 0;
+  color: var(--manus-text-muted);
+}
+
+.empty-chat h2 {
+  margin: 0;
+  color: var(--manus-text);
+  font-size: 24px;
+}
+
+.empty-chat p {
+  max-width: 360px;
+  margin: 0;
+}
+
+.empty-logo {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  background: var(--manus-surface);
+  border: 1px solid var(--manus-border);
+  color: var(--manus-text);
+  font-weight: 700;
+}
+
+.message-item {
   margin-bottom: 16px;
 }
 
-/* 输入区域 */
+.user-message,
+.ai-message {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.user-message {
+  justify-content: flex-end;
+}
+
+.ai-message {
+  justify-content: flex-start;
+}
+
+.message-content {
+  max-width: min(72%, 620px);
+  padding: 10px 13px;
+  border-radius: 12px;
+  line-height: 1.65;
+  word-break: break-word;
+  box-shadow: var(--manus-shadow-sm);
+}
+
+.user-message .message-content {
+  order: 1;
+  background: var(--manus-surface);
+  border: 1px solid var(--manus-border);
+  color: var(--manus-text);
+}
+
+.user-message .message-avatar {
+  order: 2;
+}
+
+.ai-message .message-content {
+  background: transparent;
+  box-shadow: none;
+  color: var(--manus-text);
+  padding: 2px 0;
+}
+
+.message-avatar {
+  flex: none;
+}
+
+.loading-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  border-radius: 999px;
+  background: #fff7e6;
+  color: #b26a00;
+  padding: 5px 10px;
+  font-size: 13px;
+}
+
+.load-more-container {
+  text-align: center;
+  padding: 8px 0 14px;
+}
+
+.selected-element-alert {
+  flex: none;
+  margin: 0 18px 10px;
+  border-radius: var(--manus-radius-md);
+}
+
+.selected-element-info {
+  line-height: 1.5;
+}
+
+.element-header {
+  margin-bottom: 6px;
+}
+
+.element-tag,
+.element-selector-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.element-tag {
+  color: var(--manus-accent);
+  font-weight: 700;
+}
+
+.element-id {
+  color: #16a34a;
+  margin-left: 4px;
+}
+
+.element-class {
+  color: #a16207;
+  margin-left: 4px;
+}
+
+.element-item {
+  margin-bottom: 4px;
+  color: var(--manus-text-muted);
+  font-size: 13px;
+}
+
+.element-selector-code {
+  background: var(--manus-surface-soft);
+  color: #d73a49;
+  padding: 2px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--manus-border);
+}
+
 .input-container {
-  padding: 16px;
-  background: white;
+  flex: none;
+  padding: 10px 18px 0;
 }
 
 .input-wrapper {
   position: relative;
+  padding: 10px;
+  border: 1px solid var(--manus-border-strong);
+  border-radius: 18px;
+  background: var(--manus-surface);
+  box-shadow: var(--manus-shadow-sm);
 }
 
 .input-wrapper .ant-input {
-  padding-right: 50px;
+  min-height: 66px;
+  padding: 0 0 8px;
+  border: 0 !important;
+  resize: none;
+  box-shadow: none !important;
 }
 
 .input-actions {
-  position: absolute;
-  bottom: 8px;
-  right: 8px;
-}
-
-/* 右侧预览区域 */
-.preview-section {
-  flex: 3;
   display: flex;
-  flex-direction: column;
-  background: white;
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
-  overflow: hidden;
-}
-
-.preview-header {
-  display: flex;
-  justify-content: space-between;
   align-items: center;
-  padding: 16px;
-  border-bottom: 1px solid #e8e8e8;
-}
-
-.preview-header h3 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.preview-actions {
-  display: flex;
+  justify-content: flex-end;
   gap: 8px;
 }
 
+.computer-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.computer-chip span {
+  color: var(--manus-accent);
+  font-size: 12px;
+}
+
+.preview-section {
+  background: var(--manus-surface);
+}
+
+.preview-header {
+  min-height: 48px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px;
+  border-bottom: 1px solid var(--manus-border);
+  background: rgba(255, 255, 255, 0.78);
+}
+
+.panel-tabs,
+.preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.panel-tab {
+  height: 32px;
+  border: 1px solid var(--manus-border);
+  border-radius: var(--manus-radius-sm);
+  background: var(--manus-surface);
+  color: var(--manus-text-muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  font-weight: 600;
+}
+
+.panel-tab--active {
+  background: var(--manus-primary);
+  border-color: var(--manus-primary);
+  color: #fff;
+}
+
+.url-pill {
+  min-width: 180px;
+  justify-content: space-between;
+  color: var(--manus-text-muted);
+}
+
 .preview-content {
+  min-height: 0;
   flex: 1;
   position: relative;
   overflow: hidden;
+  background: #f9f9f7;
 }
 
-.preview-placeholder {
+.preview-placeholder,
+.preview-loading {
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 100%;
-  color: #666;
+  gap: 10px;
+  padding: 28px;
+  color: var(--manus-text-muted);
+  text-align: center;
+}
+
+.preview-placeholder h3 {
+  margin: 0;
+  color: var(--manus-text);
+  font-size: 18px;
+}
+
+.preview-placeholder p,
+.preview-loading p {
+  max-width: 340px;
+  margin: 0;
 }
 
 .placeholder-icon {
-  font-size: 48px;
-  margin-bottom: 16px;
-}
-
-.preview-loading {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  color: #666;
-}
-
-.preview-loading p {
-  margin-top: 16px;
+  width: 54px;
+  height: 54px;
+  border-radius: 16px;
+  display: grid;
+  place-items: center;
+  background: var(--manus-surface);
+  border: 1px solid var(--manus-border);
+  color: var(--manus-text-muted);
+  font-size: 24px;
 }
 
 .preview-iframe {
   width: 100%;
   height: 100%;
   border: none;
+  background: #fff;
 }
 
-.selected-element-alert {
-  margin: 0 16px;
+.code-workspace {
+  min-height: 0;
+  flex: 1;
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  background: var(--manus-surface);
 }
 
-/* 响应式设计 */
-@media (max-width: 1024px) {
+.code-tree {
+  min-width: 0;
+  overflow: auto;
+  padding: 12px 8px;
+  border-right: 1px solid var(--manus-border);
+  background: #f8f8f6;
+  color: var(--manus-text-muted);
+  font-size: 13px;
+}
+
+.code-tree-title {
+  padding: 7px 8px;
+  color: var(--manus-text);
+  font-weight: 700;
+}
+
+.code-tree-item,
+.code-tree-file {
+  height: 30px;
+  border-radius: var(--manus-radius-sm);
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+}
+
+.code-tree-item {
+  font-weight: 600;
+}
+
+.code-tree-item::before {
+  content: '›';
+  margin-right: 6px;
+}
+
+.code-tree-item--open::before {
+  content: '⌄';
+}
+
+.code-tree-file {
+  padding-left: 26px;
+}
+
+.code-tree-file--active {
+  background: #e9e9e6;
+  color: var(--manus-text);
+  font-weight: 600;
+}
+
+.code-editor {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background: #fcfcfb;
+}
+
+.code-editor-path {
+  height: 34px;
+  display: flex;
+  align-items: center;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--manus-border);
+  color: var(--manus-text-muted);
+  font-size: 12px;
+}
+
+.code-editor pre {
+  margin: 0;
+  padding: 18px;
+  color: #1f2937;
+  font-size: 13px;
+  line-height: 1.65;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+.edit-mode-active {
+  background: #fff7e6 !important;
+  border-color: #ffd591 !important;
+  color: #ad6800 !important;
+}
+
+@media (max-width: 1180px) {
   .main-content {
-    flex-direction: column;
+    grid-template-columns: 1fr;
   }
 
-  .chat-section,
   .preview-section {
-    flex: none;
-    height: 50vh;
+    min-height: 52vh;
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 900px) {
+  #appChatPage {
+    height: calc(100vh - 64px);
+    padding: 8px;
+  }
+
   .header-bar {
-    padding: 12px 16px;
+    padding: 0 0 8px;
+  }
+
+  .header-left {
+    flex-wrap: wrap;
   }
 
   .app-name {
-    font-size: 16px;
+    max-width: 60vw;
   }
 
-  .main-content {
-    padding: 8px;
-    gap: 8px;
+  .header-right {
+    display: none;
+  }
+
+  .messages-container,
+  .input-container {
+    padding-left: 8px;
+    padding-right: 8px;
   }
 
   .message-content {
-    max-width: 85%;
+    max-width: 84%;
   }
 
-  /* 选中元素信息样式 */
-  .selected-element-alert {
-    margin: 0 16px;
+  .preview-header {
+    flex-wrap: wrap;
   }
 
-  .selected-element-info {
-    line-height: 1.4;
+  .url-pill {
+    min-width: 0;
   }
 
-  .element-header {
-    margin-bottom: 8px;
+  .code-workspace {
+    grid-template-columns: 1fr;
   }
 
-  .element-details {
-    margin-top: 8px;
-  }
-
-  .element-item {
-    margin-bottom: 4px;
-    font-size: 13px;
-  }
-
-  .element-item:last-child {
-    margin-bottom: 0;
-  }
-
-  .element-tag {
-    font-family: 'Monaco', 'Menlo', monospace;
-    font-size: 14px;
-    font-weight: 600;
-    color: #007bff;
-  }
-
-  .element-id {
-    color: #28a745;
-    margin-left: 4px;
-  }
-
-  .element-class {
-    color: #ffc107;
-    margin-left: 4px;
-  }
-
-  .element-selector-code {
-    font-family: 'Monaco', 'Menlo', monospace;
-    background: #f6f8fa;
-    padding: 2px 4px;
-    border-radius: 3px;
-    font-size: 12px;
-    color: #d73a49;
-    border: 1px solid #e1e4e8;
-  }
-
-  /* 编辑模式按钮样式 */
-  .edit-mode-active {
-    background-color: #52c41a !important;
-    border-color: #52c41a !important;
-    color: white !important;
-  }
-
-  .edit-mode-active:hover {
-    background-color: #73d13d !important;
-    border-color: #73d13d !important;
+  .code-tree {
+    display: none;
   }
 }
 </style>

@@ -1,30 +1,48 @@
 <template>
-  <a-layout class="basic-layout">
-    <!-- 顶部导航栏 -->
+  <a-layout class="basic-layout" :class="{ 'basic-layout--auth': isAuthPage }">
     <GlobalHeader />
-    <!-- 主要内容区域 -->
     <a-layout-content class="main-content">
       <router-view />
     </a-layout-content>
-    <!-- 底部版权信息 -->
-    <GlobalFooter />
   </a-layout>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useRoute } from 'vue-router'
 import GlobalHeader from '@/components/GlobalHeader.vue'
-import GlobalFooter from '@/components/GlobalFooter.vue'
+
+const route = useRoute()
+const isAuthPage = computed(() => route.path.startsWith('/user/'))
 </script>
 
 <style scoped>
 .basic-layout {
-  background: none;
+  min-height: 100vh;
+  background: var(--manus-bg);
+  padding-left: var(--manus-sidebar-width);
 }
 
 .main-content {
   width: 100%;
   padding: 0;
-  background: none;
+  background: var(--manus-bg);
   margin: 0;
+  min-height: 100vh;
+}
+
+.basic-layout--auth {
+  padding-left: 0;
+}
+
+.basic-layout--auth :deep(.manus-sidebar) {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .basic-layout {
+    padding-left: 0;
+    padding-top: 64px;
+  }
 }
 </style>

@@ -15,8 +15,8 @@ import org.springframework.web.servlet.HandlerMapping;
 
 import java.io.File;
 
-/**
- * 静态资源访问
+/**B
+ * 静态资源访问， 预览时直接在 iframe 写 http://127.0.0.1:5173/api/static/vue_project_413694040675373056/dist/index.html#/ 的地址， 其他资源都是从 html 关联出来的，也是直接请求这个接口
  */
 @RestController
 @RequestMapping("/static")
