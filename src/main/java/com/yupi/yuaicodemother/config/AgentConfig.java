@@ -17,11 +17,21 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Spring AI Alibaba Agent 配置。
+ * Spring AI Alibaba ReactAgent 装配中心。
+ *
+ * <p>系统为不同生成模式提供独立 Agent，但 Agent 本身保持单例。
+ * 会话隔离不靠“每个应用创建一个 Agent”，而是由调用方传入 threadId 和 metadata 完成，
+ * 这样可以避免大量 per-app 对象缓存，同时仍保留每个应用的上下文记忆。</p>
  */
 @Configuration
 public class AgentConfig {
 
+    /**
+     * ReactAgent 的运行态检查点存储。
+     *
+     * <p>RedisSaver 用于保存 Agent 图执行过程中的会话状态；业务对话展示仍由
+     * ChatHistory 表负责，两者服务于不同目的。</p>
+     */
     @Bean
     public RedisSaver redisSaver(RedissonClient redissonClient) {
         return RedisSaver.builder()
@@ -55,10 +65,16 @@ public class AgentConfig {
                 .model(chatModel)
                 .systemPrompt(readPrompt("prompt/codegen-vue-project-system-prompt.txt"))
                 .saver(redisSaver)
+                // Vue 工程模式依赖工具调用写入多个文件，工具名必须和提示词、前端展示协议保持一致。
                 .methodTools(fileWriteTool, fileModifyTool, fileReadTool, fileDeleteTool, fileDirReadTool)
                 .build();
     }
 
+    /**
+     * 代码生成类型路由 Agent。
+     *
+     * <p>路由 Agent 不挂载 RedisSaver，避免不同应用创建请求共享上下文导致判断漂移。</p>
+     */
     @Bean
     public ReactAgent routingAgent(ChatModel chatModel) {
         return ReactAgent.builder()

@@ -1,0 +1,29 @@
+package com.yupi.yuaicodemother.ai.tools;
+
+import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Test;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+
+class ToolDisplayServiceTest {
+
+    private final ToolDisplayService toolDisplayService = new ToolDisplayService();
+
+    @Test
+    void formatToolRequest() {
+        var toolCall = new AssistantMessage.ToolCall("1", "function", ToolNames.WRITE_FILE, "{}");
+        String result = toolDisplayService.formatToolRequest(toolCall);
+        Assertions.assertTrue(result.contains("[选择工具] 写入文件"));
+    }
+
+    @Test
+    void formatWriteFileResponse() {
+        var toolResponse = new ToolResponseMessage.ToolResponse("1", ToolNames.WRITE_FILE, "ok");
+        String arguments = """
+                {"relativeFilePath":"src/App.vue","content":"<template>Hi</template>"}
+                """;
+        String result = toolDisplayService.formatToolResponse(toolResponse, arguments);
+        Assertions.assertTrue(result.contains("[工具调用] 写入文件 src/App.vue"));
+        Assertions.assertTrue(result.contains("内容长度"));
+    }
+}

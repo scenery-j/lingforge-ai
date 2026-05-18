@@ -36,7 +36,11 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 应用 控制层。
+ * 应用接口控制器。
+ *
+ * <p>这里保持 HTTP API 和前端协议稳定：创建、对话生成、部署、下载等路径不随内部 AI 实现变化。
+ * 生成代码接口使用 SSE 返回，每个业务 chunk 都包装为 {@code {"d": "..."} }，
+ * 最后额外发送 {@code done} 事件，前端据此判断流结束。</p>
  *
  * @author <a href="https://github.com/liyupi">程序员鱼皮</a>
  */
@@ -68,6 +72,7 @@ public class AppController {
         }).onErrorResume(error -> Flux.just(formatSseErrorMessage(error)));
         return contentFlux
                 .map(chunk -> {
+                    // 前端已有 SSE 消费协议依赖 d 字段，内部流处理可以变化，但这里的包装格式不能随意调整。
                     Map<String, String> wrapper = Map.of("d", chunk);
                     String jsonData = JSONUtil.toJsonStr(wrapper);
                     return ServerSentEvent.<String>builder()
@@ -75,7 +80,7 @@ public class AppController {
                             .build();
                 })
                 .concatWith(Mono.just(
-                        // 发送结束事件
+                        // done 事件用于通知前端流式生成结束，不能用普通数据 chunk 替代。
                         ServerSentEvent.<String>builder()
                                 .event("done")
                                 .data("")

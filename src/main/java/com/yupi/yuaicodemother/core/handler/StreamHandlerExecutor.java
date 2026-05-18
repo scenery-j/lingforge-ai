@@ -11,15 +11,21 @@ import reactor.core.publisher.Flux;
 /**
  * 流处理器执行器
  * 根据代码生成类型创建合适的流处理器：
- * 1. 传统的 Flux<String> 流（HTML、MULTI_FILE） -> SimpleTextStreamHandler
+ * 1. 传统的 Flux<String> 流（HTML、MULTI_FILE） -> ChatStreamRecorder
  * 2. ReactAgent 工具消息流（VUE_PROJECT） -> VueProjectStreamHandler
  */
 @Slf4j
 @Component
 public class StreamHandlerExecutor {
 
-    @Resource
-    private VueProjectStreamHandler vueProjectStreamHandler;
+    private final VueProjectStreamHandler vueProjectStreamHandler;
+    private final ChatStreamRecorder chatStreamRecorder;
+
+    public StreamHandlerExecutor(VueProjectStreamHandler vueProjectStreamHandler,
+                                 ChatStreamRecorder chatStreamRecorder) {
+        this.vueProjectStreamHandler = vueProjectStreamHandler;
+        this.chatStreamRecorder = chatStreamRecorder;
+    }
 
     /**
      * 创建流处理器并处理聊天历史记录
@@ -37,8 +43,8 @@ public class StreamHandlerExecutor {
         return switch (codeGenType) {
             case VUE_PROJECT ->
                     vueProjectStreamHandler.handle(originFlux, chatHistoryService, appId, loginUser);
-            case HTML, MULTI_FILE -> // 简单文本处理器不需要依赖注入
-                    new SimpleTextStreamHandler().handle(originFlux, chatHistoryService, appId, loginUser);
+            case HTML, MULTI_FILE ->
+                    chatStreamRecorder.record(originFlux, chatHistoryService, appId, loginUser);
         };
     }
 }

@@ -10,12 +10,18 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
 /**
- * 构建 Vue 项目
+ * Vue 项目构建服务。
+ *
+ * <p>生成阶段和部署阶段都会用到构建能力。生成阶段需要立即构建以便预览，
+ * 部署阶段则可以在 dist 未过期时复用已有产物，减少重复 npm install/build 的耗时。</p>
  */
 @Slf4j
 @Component
 public class VueProjectBuilder {
 
+    /**
+     * 构建结果使用结构化对象返回，调用方可以把失败原因展示到 SSE 或接口错误中。
+     */
     public record BuildResult(boolean success, String message) {
     }
 
@@ -42,7 +48,7 @@ public class VueProjectBuilder {
      * @return 是否构建成功
      */
     public boolean buildProject(String projectPath) {
-        return buildProjectWithResult(projectPath).success();
+        return buildProjectWithResult(projectPath, false).success();
     }
 
     /**
@@ -52,6 +58,17 @@ public class VueProjectBuilder {
      * @return 构建结果
      */
     public BuildResult buildProjectWithResult(String projectPath) {
+        return buildProjectWithResult(projectPath, false);
+    }
+
+    /**
+     * 构建 Vue 项目，并返回可展示的构建结果。
+     *
+     * @param projectPath 项目根目录路径
+     * @param reuseDist   dist 存在时是否直接复用
+     * @return 构建结果
+     */
+    public BuildResult buildProjectWithResult(String projectPath, boolean reuseDist) {
         File projectDir = new File(projectPath);
         if (!projectDir.exists() || !projectDir.isDirectory()) {
             String message = "项目目录不存在：" + projectPath;
@@ -64,6 +81,11 @@ public class VueProjectBuilder {
             String message = "项目目录中没有 package.json 文件：" + projectPath;
             log.error(message);
             return new BuildResult(false, message);
+        }
+        File distDir = new File(projectDir, "dist");
+        if (reuseDist && isDistReusable(projectDir, distDir)) {
+            log.info("复用已存在的 Vue 项目构建产物：{}", distDir.getAbsolutePath());
+            return new BuildResult(true, "Vue 项目构建产物已存在，已复用");
         }
         log.info("开始构建 Vue 项目：{}", projectPath);
         // 执行 npm install
@@ -79,7 +101,6 @@ public class VueProjectBuilder {
             return buildResult;
         }
         // 验证 dist 目录是否生成
-        File distDir = new File(projectDir, "dist");
         if (!distDir.exists() || !distDir.isDirectory()) {
             String message = "构建完成但 dist 目录未生成：" + projectPath;
             log.error(message);
@@ -143,6 +164,7 @@ public class VueProjectBuilder {
                     .directory(workingDir)
                     .redirectErrorStream(true)
                     .start();
+            // 构建输出可能较长，异步读取避免进程因 stdout 缓冲区写满而卡住。
             CompletableFuture<String> outputFuture = CompletableFuture.supplyAsync(() -> readProcessOutput(process));
             // 等待进程完成，设置超时
             boolean finished = process.waitFor(timeoutSeconds, TimeUnit.SECONDS);
@@ -202,6 +224,42 @@ public class VueProjectBuilder {
         }
         return StrUtil.format("{}\n...（输出过长，已截断，原始长度 {}）",
                 normalized.substring(0, maxLength), normalized.length());
+    }
+
+    private boolean isDistReusable(File projectDir, File distDir) {
+        if (!distDir.exists() || !distDir.isDirectory()) {
+            return false;
+        }
+        // dist 的最新修改时间不早于源码最新修改时间时，认为当前构建产物仍可部署。
+        long distLastModified = newestModifiedTime(distDir, true);
+        long sourceLastModified = newestModifiedTime(projectDir, false);
+        return distLastModified >= sourceLastModified;
+    }
+
+    private long newestModifiedTime(File root, boolean includeBuildArtifacts) {
+        File[] files = root.listFiles();
+        if (files == null || files.length == 0) {
+            return root.lastModified();
+        }
+        long newest = root.lastModified();
+        for (File file : files) {
+            if (!includeBuildArtifacts && shouldIgnoreForSourceChange(file.getName())) {
+                continue;
+            }
+            long modifiedTime = file.isDirectory()
+                    ? newestModifiedTime(file, includeBuildArtifacts)
+                    : file.lastModified();
+            newest = Math.max(newest, modifiedTime);
+        }
+        return newest;
+    }
+
+    private boolean shouldIgnoreForSourceChange(String fileName) {
+        // 构建产物、依赖目录和日志不会改变源码语义，不能因为这些文件变化触发重复构建。
+        return "dist".equals(fileName)
+                || "node_modules".equals(fileName)
+                || ".git".equals(fileName)
+                || fileName.endsWith(".log");
     }
 
 }

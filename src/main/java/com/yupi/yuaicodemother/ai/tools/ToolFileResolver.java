@@ -8,6 +8,9 @@ import java.nio.file.Paths;
 
 /**
  * Agent 文件工具路径解析器。
+ *
+ * <p>模型提供的路径一律视为不可信输入：必须是相对路径，且 normalize 后仍位于当前应用目录内。
+ * 该类是文件工具防路径穿越的最后一道边界。</p>
  */
 public final class ToolFileResolver {
 
@@ -25,6 +28,7 @@ public final class ToolFileResolver {
         }
         Path projectRoot = getProjectRoot(appId);
         Path resolvedPath = projectRoot.resolve(inputPath).normalize();
+        // 例如 ../other-app 会在 normalize 后逃出 projectRoot，必须拒绝。
         if (!resolvedPath.startsWith(projectRoot)) {
             throw new IllegalArgumentException("文件路径越界: " + relativePath);
         }

@@ -2,10 +2,12 @@ package com.yupi.yuaicodemother.utils;
 
 import lombok.extern.slf4j.Slf4j;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @Slf4j
+@Disabled("截图链路依赖外网和本机浏览器驱动，作为手动集成验证保留")
 @SpringBootTest
 class WebScreenshotUtilsTest {
 

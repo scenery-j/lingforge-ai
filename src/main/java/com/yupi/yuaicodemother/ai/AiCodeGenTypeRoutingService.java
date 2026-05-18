@@ -17,6 +17,10 @@ import java.util.regex.Pattern;
 
 /**
  * AI 代码生成类型智能路由服务。
+ *
+ * <p>创建应用时只把用户原始需求交给 routingAgent，由模型在 html、multi_file、
+ * vue_project 三种模式中选择。后端只解析模型输出，不再用关键词规则做兜底判断，
+ * 以免复杂项目被硬编码逻辑误判为简单 HTML。</p>
  */
 @Slf4j
 @Service
@@ -40,6 +44,7 @@ public class AiCodeGenTypeRoutingService {
             if (codeGenType != null) {
                 return codeGenType;
             }
+            // 解析失败时直接暴露错误，让调用方和用户知道路由模型输出异常，而不是悄悄降级。
             log.warn("AI 路由结果无法解析，原始输出: {}", response == null ? null : response.getText());
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 路由输出无法解析，无法判断代码生成类型");
         } catch (BusinessException e) {

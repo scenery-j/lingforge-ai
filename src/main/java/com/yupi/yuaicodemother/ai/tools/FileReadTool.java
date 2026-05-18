@@ -1,23 +1,22 @@
 package com.yupi.yuaicodemother.ai.tools;
 
-import cn.hutool.json.JSONObject;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.model.ToolContext;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
-import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
-
 /**
  * 文件读取工具
  * 支持 AI 通过工具调用的方式读取文件内容
  */
-@Slf4j
 @Component
-public class FileReadTool implements ToolDisplayFormatter {
+public class FileReadTool {
+
+    private final ProjectFileOperator projectFileOperator;
+
+    public FileReadTool(ProjectFileOperator projectFileOperator) {
+        this.projectFileOperator = projectFileOperator;
+    }
 
     @Tool(name = ToolNames.READ_FILE, description = "读取指定相对路径的文件内容")
     public String readFile(
@@ -25,33 +24,6 @@ public class FileReadTool implements ToolDisplayFormatter {
             String relativeFilePath,
             ToolContext toolContext
     ) {
-        try {
-            Long appId = ToolContextUtils.getAppId(toolContext);
-            Path path = ToolFileResolver.resolveInProject(appId, relativeFilePath);
-            if (!Files.exists(path) || !Files.isRegularFile(path)) {
-                return "错误：文件不存在或不是文件 - " + relativeFilePath;
-            }
-            return Files.readString(path);
-        } catch (IOException e) {
-            String errorMessage = "读取文件失败: " + relativeFilePath + ", 错误: " + e.getMessage();
-            log.error(errorMessage, e);
-            return errorMessage;
-        }
-    }
-
-    @Override
-    public String getToolName() {
-        return ToolNames.READ_FILE;
-    }
-
-    @Override
-    public String getDisplayName() {
-        return "读取文件";
-    }
-
-    @Override
-    public String generateToolExecutedResult(JSONObject arguments) {
-        String relativeFilePath = arguments.getStr("relativeFilePath");
-        return String.format("[工具调用] %s %s", getDisplayName(), relativeFilePath);
+        return projectFileOperator.readFile(relativeFilePath, toolContext);
     }
 }

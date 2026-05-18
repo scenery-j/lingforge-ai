@@ -16,6 +16,12 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Set;
 
+/**
+ * 项目源码下载服务实现。
+ *
+ * <p>下载的是生成源码目录，不是部署目录。压缩时会过滤依赖、构建产物、日志和环境文件，
+ * 避免 ZIP 体积过大，也避免把本地敏感配置打包给用户。</p>
+ */
 @Service
 @Slf4j
 public class ProjectDownloadServiceImpl implements ProjectDownloadService {
@@ -60,7 +66,7 @@ public class ProjectDownloadServiceImpl implements ProjectDownloadService {
         response.setContentType("application/zip");
         response.addHeader("Content-Disposition",
                 String.format("attachment; filename=\"%s.zip\"", downloadFileName));
-        // 定义文件过滤器
+        // Hutool 的过滤器会作用于递归遍历过程，返回 false 的目录会整体被跳过。
         FileFilter filter = file -> isPathAllowed(projectDir.toPath(), file.toPath());
         // 压缩
         try {
