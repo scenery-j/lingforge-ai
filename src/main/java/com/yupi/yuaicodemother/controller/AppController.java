@@ -57,13 +57,15 @@ public class AppController {
     public Flux<ServerSentEvent<String>> chatToGenCode(@RequestParam Long appId,
                                                        @RequestParam String message,
                                                        HttpServletRequest request) {
-        // 参数校验
-        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 id 错误");
-        ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "提示词不能为空");
-        // 获取当前登录用户
-        User loginUser = userService.getLoginUser(request);
-        // 调用服务生成代码（SSE 流式返回）
-        Flux<String> contentFlux = appService.chatToGenCode(appId, message, loginUser);
+        Flux<String> contentFlux = Flux.defer(() -> {
+            // 参数校验
+            ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 id 错误");
+            ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "提示词不能为空");
+            // 获取当前登录用户
+            User loginUser = userService.getLoginUser(request);
+            // 调用服务生成代码（SSE 流式返回）
+            return appService.chatToGenCode(appId, message, loginUser);
+        }).onErrorResume(error -> Flux.just(formatSseErrorMessage(error)));
         return contentFlux
                 .map(chunk -> {
                     Map<String, String> wrapper = Map.of("d", chunk);
@@ -79,6 +81,13 @@ public class AppController {
                                 .data("")
                                 .build()
                 ));
+    }
+
+    private String formatSseErrorMessage(Throwable error) {
+        if (error instanceof BusinessException businessException) {
+            return "\n\n[生成失败] " + businessException.getMessage() + "\n\n";
+        }
+        return "\n\n[生成失败] " + error.getMessage() + "\n\n";
     }
 
     /**

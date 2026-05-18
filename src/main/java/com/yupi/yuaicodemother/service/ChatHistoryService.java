@@ -6,9 +6,9 @@ import com.mybatisflex.core.service.IService;
 import com.yupi.yuaicodemother.model.dto.chathistory.ChatHistoryQueryRequest;
 import com.yupi.yuaicodemother.model.entity.ChatHistory;
 import com.yupi.yuaicodemother.model.entity.User;
-import dev.langchain4j.memory.chat.MessageWindowChatMemory;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * 对话历史 服务层。
@@ -49,15 +49,7 @@ public interface ChatHistoryService extends IService<ChatHistory> {
                                                LocalDateTime lastCreateTime,
                                                User loginUser);
 
-    /**
-     * 加载对话历史到内存
-     *
-     * @param appId
-     * @param chatMemory
-     * @param maxCount 最多加载多少条
-     * @return 加载成功的条数
-     */
-    int loadChatHistoryToMemory(Long appId, MessageWindowChatMemory chatMemory, int maxCount);
+    List<ChatHistory> listRecentChatHistory(Long appId, int maxCount);
 
     /**
      * 构造查询条件

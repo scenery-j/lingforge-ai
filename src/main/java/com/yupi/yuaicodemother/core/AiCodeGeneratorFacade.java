@@ -1,159 +1,249 @@
 package com.yupi.yuaicodemother.core;
 
+import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
-import com.yupi.yuaicodemother.ai.AiCodeGeneratorService;
-import com.yupi.yuaicodemother.ai.AiCodeGeneratorServiceFactory;
-import com.yupi.yuaicodemother.ai.model.HtmlCodeResult;
-import com.yupi.yuaicodemother.ai.model.MultiFileCodeResult;
-import com.yupi.yuaicodemother.ai.model.message.AiResponseMessage;
-import com.yupi.yuaicodemother.ai.model.message.ToolExecutedMessage;
-import com.yupi.yuaicodemother.ai.model.message.ToolRequestMessage;
+import com.alibaba.cloud.ai.graph.NodeOutput;
+import com.alibaba.cloud.ai.graph.RunnableConfig;
+import com.alibaba.cloud.ai.graph.agent.ReactAgent;
+import com.alibaba.cloud.ai.graph.exception.GraphRunnerException;
+import com.alibaba.cloud.ai.graph.streaming.StreamingOutput;
+import com.yupi.yuaicodemother.ai.tools.ToolDisplayFormatter;
+import com.yupi.yuaicodemother.ai.tools.ToolContextUtils;
+import com.yupi.yuaicodemother.ai.tools.ToolManager;
 import com.yupi.yuaicodemother.core.parser.CodeParserExecutor;
 import com.yupi.yuaicodemother.core.saver.CodeFileSaverExecutor;
 import com.yupi.yuaicodemother.exception.BusinessException;
 import com.yupi.yuaicodemother.exception.ErrorCode;
 import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
-import dev.langchain4j.model.chat.response.ChatResponse;
-import dev.langchain4j.service.TokenStream;
-import dev.langchain4j.service.tool.ToolExecution;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.ToolResponseMessage;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
 import java.io.File;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
- * AI 代码生成门面类，组合代码生成和保存功能
+ * AI 代码生成门面类，组合代码生成和保存功能。
  */
 @Service
 @Slf4j
 public class AiCodeGeneratorFacade {
 
     @Resource
-    private AiCodeGeneratorServiceFactory aiCodeGeneratorServiceFactory;
+    @Qualifier("htmlAgent")
+    private ReactAgent htmlAgent;
+
+    @Resource
+    @Qualifier("multiFileAgent")
+    private ReactAgent multiFileAgent;
+
+    @Resource
+    @Qualifier("vueProjectAgent")
+    private ReactAgent vueProjectAgent;
+
+    @Resource
+    private ToolManager toolManager;
 
     /**
-     * 统一入口：根据类型生成并保存代码
-     *
-     * @param userMessage     用户提示词
-     * @param codeGenTypeEnum 生成类型
-     * @param appId           应用 ID
-     * @return 保存的目录
+     * 统一入口：根据类型生成并保存代码。
      */
     public File generateAndSaveCode(String userMessage, CodeGenTypeEnum codeGenTypeEnum, Long appId) {
-        if (codeGenTypeEnum == null) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "生成类型不能为空");
-        }
-        // 根据 appId 获取相应的 AI 服务实例
-        AiCodeGeneratorService aiCodeGeneratorService = aiCodeGeneratorServiceFactory.getAiCodeGeneratorService(appId, codeGenTypeEnum);
-        return switch (codeGenTypeEnum) {
-            case HTML -> {
-                HtmlCodeResult result = aiCodeGeneratorService.generateHtmlCode(userMessage);
-                yield CodeFileSaverExecutor.executeSaver(result, CodeGenTypeEnum.HTML, appId);
-            }
-            case MULTI_FILE -> {
-                MultiFileCodeResult result = aiCodeGeneratorService.generateMultiFileCode(userMessage);
-                yield CodeFileSaverExecutor.executeSaver(result, CodeGenTypeEnum.MULTI_FILE, appId);
-            }
-            default -> {
-                String errorMessage = "不支持的生成类型：" + codeGenTypeEnum.getValue();
-                throw new BusinessException(ErrorCode.SYSTEM_ERROR, errorMessage);
-            }
-        };
+        String completeCode = generateCodeText(userMessage, codeGenTypeEnum, appId);
+        Object parsedResult = CodeParserExecutor.executeParser(completeCode, codeGenTypeEnum);
+        return CodeFileSaverExecutor.executeSaver(parsedResult, codeGenTypeEnum, appId);
     }
 
     /**
-     * 统一入口：根据类型生成并保存代码（流式）
-     *
-     * @param userMessage     用户提示词
-     * @param codeGenTypeEnum 生成类型
-     * @param appId           应用 ID
-     * @return 保存的目录
+     * 统一入口：根据类型生成并保存代码（流式）。
      */
     public Flux<String> generateAndSaveCodeStream(String userMessage, CodeGenTypeEnum codeGenTypeEnum, Long appId) {
-        if (codeGenTypeEnum == null) {
-            throw new BusinessException(ErrorCode.PARAMS_ERROR, "生成类型不能为空");
-        }
-        // 根据 appId 获取相应的 AI 服务实例
-        AiCodeGeneratorService aiCodeGeneratorService = aiCodeGeneratorServiceFactory.getAiCodeGeneratorService(appId, codeGenTypeEnum);
+        validateCodeGenType(codeGenTypeEnum);
         return switch (codeGenTypeEnum) {
-            case HTML -> {
-                Flux<String> codeStream = aiCodeGeneratorService.generateHtmlCodeStream(userMessage);
-                yield processCodeStream(codeStream, CodeGenTypeEnum.HTML, appId);
+            case HTML, MULTI_FILE -> {
+                ReactAgent agent = getAgentByType(codeGenTypeEnum);
+                Flux<String> codeStream = streamMessages(agent, userMessage, buildConfig(appId, codeGenTypeEnum));
+                yield processCodeStream(codeStream, codeGenTypeEnum, appId);
             }
-            case MULTI_FILE -> {
-                Flux<String> codeStream = aiCodeGeneratorService.generateMultiFileCodeStream(userMessage);
-                yield processCodeStream(codeStream, CodeGenTypeEnum.MULTI_FILE, appId);
-            }
-            case VUE_PROJECT -> {
-                TokenStream tokenStream = aiCodeGeneratorService.generateVueProjectCodeStream(appId, userMessage);
-                yield processTokenStream(tokenStream);
-            }
-            default -> {
-                String errorMessage = "不支持的生成类型：" + codeGenTypeEnum.getValue();
-                throw new BusinessException(ErrorCode.SYSTEM_ERROR, errorMessage);
-            }
+            case VUE_PROJECT -> processVueProjectStream(userMessage, appId);
         };
     }
 
-    /**
-     * 将 TokenStream 转换为 Flux<String>，并传递工具调用信息
-     *
-     * @param tokenStream TokenStream 对象
-     * @return Flux<String> 流式响应
-     */
-    private Flux<String> processTokenStream(TokenStream tokenStream) {
-        return Flux.create(sink -> {
-            tokenStream.onPartialResponse((String partialResponse) -> {
-                        AiResponseMessage aiResponseMessage = new AiResponseMessage(partialResponse);
-                        sink.next(JSONUtil.toJsonStr(aiResponseMessage));
-                    })
-                    .onPartialToolExecutionRequest((index, toolExecutionRequest) -> {
-                        ToolRequestMessage toolRequestMessage = new ToolRequestMessage(toolExecutionRequest);
-                        sink.next(JSONUtil.toJsonStr(toolRequestMessage));
-                    })
-                    .onToolExecuted((ToolExecution toolExecution) -> {
-                        ToolExecutedMessage toolExecutedMessage = new ToolExecutedMessage(toolExecution);
-                        sink.next(JSONUtil.toJsonStr(toolExecutedMessage));
-                    })
-                    .onCompleteResponse((ChatResponse response) -> {
-                        sink.complete();
-                    })
-                    .onError((Throwable error) -> {
-                        error.printStackTrace();
-                        sink.error(error);
-                    })
-                    .start();
-        });
+    private String generateCodeText(String userMessage, CodeGenTypeEnum codeGenTypeEnum, Long appId) {
+        validateCodeGenType(codeGenTypeEnum);
+        if (codeGenTypeEnum == CodeGenTypeEnum.VUE_PROJECT) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "Vue 工程模式仅支持流式生成");
+        }
+        ReactAgent agent = getAgentByType(codeGenTypeEnum);
+        AssistantMessage response;
+        try {
+            response = agent.call(userMessage, buildConfig(appId, codeGenTypeEnum));
+        } catch (GraphRunnerException e) {
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + e.getMessage());
+        }
+        return response == null ? "" : response.getText();
     }
 
-    /**
-     * 通用流式代码处理方法
-     *
-     * @param codeStream  代码流
-     * @param codeGenType 代码生成类型
-     * @param appId       应用 ID
-     * @return 流式响应
-     */
-    private Flux<String> processCodeStream(Flux<String> codeStream, CodeGenTypeEnum codeGenType, Long appId) {
-        // 字符串拼接器，用于当流式返回所有的代码之后，再保存代码
-        StringBuilder codeBuilder = new StringBuilder();
-        return codeStream.doOnNext(chunk -> {
-            // 实时收集代码片段
-            codeBuilder.append(chunk);
-        }).doOnComplete(() -> {
-            // 流式返回完成后，保存代码
-            try {
-                String completeCode = codeBuilder.toString();
-                // 使用执行器解析代码
-                Object parsedResult = CodeParserExecutor.executeParser(completeCode, codeGenType);
-                // 使用执行器保存代码
-                File saveDir = CodeFileSaverExecutor.executeSaver(parsedResult, codeGenType, appId);
-                log.info("保存成功，目录为：{}", saveDir.getAbsolutePath());
-            } catch (Exception e) {
-                log.error("保存失败: {}", e.getMessage());
+    private Flux<String> processVueProjectStream(String userMessage, Long appId) {
+        VueProjectStreamState streamState = new VueProjectStreamState();
+        return streamNodeOutputs(vueProjectAgent, userMessage, buildConfig(appId, CodeGenTypeEnum.VUE_PROJECT))
+                .filter(output -> !output.isSTART() && !output.isEND())
+                .concatMap(output -> toVueProjectStreamMessages(output, streamState))
+                .filter(StrUtil::isNotBlank);
+    }
+
+    private Flux<String> streamMessages(ReactAgent agent, String userMessage, RunnableConfig config) {
+        try {
+            return agent.streamMessages(userMessage, config)
+                    .map(Message::getText)
+                    .filter(StrUtil::isNotBlank);
+        } catch (GraphRunnerException e) {
+            return Flux.error(new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + e.getMessage()));
+        }
+    }
+
+    private Flux<NodeOutput> streamNodeOutputs(ReactAgent agent, String userMessage, RunnableConfig config) {
+        try {
+            return agent.stream(userMessage, config);
+        } catch (GraphRunnerException e) {
+            return Flux.error(new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + e.getMessage()));
+        }
+    }
+
+    private Flux<String> toVueProjectStreamMessages(NodeOutput output, VueProjectStreamState streamState) {
+        Message streamingMessage = extractStreamingMessage(output);
+        if (streamingMessage != null) {
+            return toVueProjectMessage(streamingMessage, streamState, true);
+        }
+        Object messagesValue = output.state() == null ? null : output.state().data().get("messages");
+        if (messagesValue instanceof Message message) {
+            return toVueProjectMessage(message, streamState, false);
+        }
+        if (messagesValue instanceof Collection<?> messages) {
+            return Flux.fromIterable(messages)
+                    .filter(Message.class::isInstance)
+                    .map(Message.class::cast)
+                    .concatMap(message -> toVueProjectMessage(message, streamState, false));
+        }
+        return Flux.empty();
+    }
+
+    private Message extractStreamingMessage(NodeOutput output) {
+        if (output instanceof StreamingOutput<?> streamingOutput) {
+            return streamingOutput.message();
+        }
+        return null;
+    }
+
+    private Flux<String> toVueProjectMessage(Message message, VueProjectStreamState streamState, boolean streaming) {
+        if (message instanceof AssistantMessage assistantMessage) {
+            List<AssistantMessage.ToolCall> toolCalls = assistantMessage.getToolCalls();
+            if (toolCalls != null && !toolCalls.isEmpty()) {
+                return Flux.fromIterable(toolCalls)
+                        .filter(Objects::nonNull)
+                        .filter(toolCall -> streamState.seenToolRequestIds.add(toolCall.id()))
+                        .map(toolCall -> formatToolRequest(toolCall, streamState));
             }
-        });
+            String text = assistantMessage.getText();
+            if (StrUtil.isBlank(text)) {
+                return Flux.empty();
+            }
+            if (streaming) {
+                streamState.hasStreamingText = true;
+                return Flux.just(text);
+            }
+            if (!streamState.hasStreamingText && streamState.seenAssistantTexts.add(text)) {
+                return Flux.just(text);
+            }
+            return Flux.empty();
+        }
+        if (message instanceof ToolResponseMessage toolResponseMessage) {
+            return Flux.fromIterable(toolResponseMessage.getResponses())
+                    .filter(Objects::nonNull)
+                    .filter(toolResponse -> streamState.seenToolResponseIds.add(toolResponse.id()))
+                    .map(toolResponse -> formatToolResponse(toolResponse, streamState));
+        }
+        return Flux.empty();
+    }
+
+    private String formatToolRequest(AssistantMessage.ToolCall toolCall, VueProjectStreamState streamState) {
+        streamState.toolArguments.put(toolCall.id(), toolCall.arguments());
+        ToolDisplayFormatter tool = toolManager.getTool(toolCall.name());
+        if (tool == null) {
+            return String.format("\n\n[选择工具] %s\n\n", toolCall.name());
+        }
+        return tool.generateToolRequestResponse();
+    }
+
+    private String formatToolResponse(ToolResponseMessage.ToolResponse toolResponse, VueProjectStreamState streamState) {
+        ToolDisplayFormatter tool = toolManager.getTool(toolResponse.name());
+        if (tool == null) {
+            return String.format("\n\n[工具调用] %s\n\n", toolResponse.name());
+        }
+        String arguments = streamState.toolArguments.getOrDefault(toolResponse.id(), "{}");
+        String result;
+        try {
+            result = tool.generateToolExecutedResult(JSONUtil.parseObj(arguments));
+        } catch (Exception e) {
+            log.warn("工具展示内容生成失败，toolName={}, toolResponseId={}", toolResponse.name(), toolResponse.id(), e);
+            result = String.format("[工具调用] %s\n%s", toolResponse.name(), toolResponse.responseData());
+        }
+        return String.format("\n\n%s\n\n", result);
+    }
+
+    private Flux<String> processCodeStream(Flux<String> codeStream, CodeGenTypeEnum codeGenType, Long appId) {
+        StringBuilder codeBuilder = new StringBuilder();
+        return codeStream.doOnNext(codeBuilder::append)
+                .doOnComplete(() -> {
+                    try {
+                        Object parsedResult = CodeParserExecutor.executeParser(codeBuilder.toString(), codeGenType);
+                        File saveDir = CodeFileSaverExecutor.executeSaver(parsedResult, codeGenType, appId);
+                        log.info("保存成功，目录为：{}", saveDir.getAbsolutePath());
+                    } catch (Exception e) {
+                        log.error("保存失败: {}", e.getMessage(), e);
+                    }
+                });
+    }
+
+    private RunnableConfig buildConfig(Long appId, CodeGenTypeEnum codeGenTypeEnum) {
+        if (appId == null || appId <= 0) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "应用 ID 错误");
+        }
+        return RunnableConfig.builder()
+                .threadId("app:" + appId + ":" + codeGenTypeEnum.getValue())
+                .addMetadata(ToolContextUtils.APP_ID_KEY, appId)
+                .build();
+    }
+
+    private ReactAgent getAgentByType(CodeGenTypeEnum codeGenTypeEnum) {
+        return switch (codeGenTypeEnum) {
+            case HTML -> htmlAgent;
+            case MULTI_FILE -> multiFileAgent;
+            case VUE_PROJECT -> vueProjectAgent;
+        };
+    }
+
+    private void validateCodeGenType(CodeGenTypeEnum codeGenTypeEnum) {
+        if (codeGenTypeEnum == null) {
+            throw new BusinessException(ErrorCode.PARAMS_ERROR, "生成类型不能为空");
+        }
+    }
+
+    private static class VueProjectStreamState {
+        private final Map<String, String> toolArguments = new HashMap<>();
+        private final Set<String> seenToolRequestIds = new HashSet<>();
+        private final Set<String> seenToolResponseIds = new HashSet<>();
+        private final Set<String> seenAssistantTexts = new HashSet<>();
+        private boolean hasStreamingText = false;
     }
 }

@@ -1,17 +1,15 @@
 package com.yupi.yuaicodemother.ai.tools;
 
 import cn.hutool.json.JSONObject;
-import com.yupi.yuaicodemother.constant.AppConstant;
-import dev.langchain4j.agent.tool.P;
-import dev.langchain4j.agent.tool.Tool;
-import dev.langchain4j.agent.tool.ToolMemoryId;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 
 /**
@@ -20,25 +18,21 @@ import java.nio.file.StandardOpenOption;
  */
 @Slf4j
 @Component
-public class FileModifyTool extends BaseTool {
+public class FileModifyTool implements ToolDisplayFormatter {
 
-    @Tool("修改文件内容，用新内容替换指定的旧内容")
+    @Tool(name = ToolNames.MODIFY_FILE, description = "修改文件内容，用新内容替换指定的旧内容；适合局部修改，重写完整文件请使用 writeFile")
     public String modifyFile(
-            @P("文件的相对路径")
+            @ToolParam(description = "文件的相对路径")
             String relativeFilePath,
-            @P("要替换的旧内容")
+            @ToolParam(description = "要替换的旧内容")
             String oldContent,
-            @P("替换后的新内容")
+            @ToolParam(description = "替换后的新内容")
             String newContent,
-            @ToolMemoryId Long appId
+            ToolContext toolContext
     ) {
         try {
-            Path path = Paths.get(relativeFilePath);
-            if (!path.isAbsolute()) {
-                String projectDirName = "vue_project_" + appId;
-                Path projectRoot = Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR, projectDirName);
-                path = projectRoot.resolve(relativeFilePath);
-            }
+            Long appId = ToolContextUtils.getAppId(toolContext);
+            Path path = ToolFileResolver.resolveInProject(appId, relativeFilePath);
             if (!Files.exists(path) || !Files.isRegularFile(path)) {
                 return "错误：文件不存在或不是文件 - " + relativeFilePath;
             }
@@ -62,7 +56,7 @@ public class FileModifyTool extends BaseTool {
 
     @Override
     public String getToolName() {
-        return "modifyFile";
+        return ToolNames.MODIFY_FILE;
     }
 
     @Override
@@ -75,9 +69,13 @@ public class FileModifyTool extends BaseTool {
         String relativeFilePath = arguments.getStr("relativeFilePath");
         String oldContent = arguments.getStr("oldContent");
         String newContent = arguments.getStr("newContent");
+        int oldLength = oldContent == null ? 0 : oldContent.length();
+        int newLength = newContent == null ? 0 : newContent.length();
         // 显示对比内容
         return String.format("""
                 [工具调用] %s %s
+                替换前长度：%d 字符
+                替换后长度：%d 字符
                 
                 替换前：
                 ```
@@ -88,6 +86,7 @@ public class FileModifyTool extends BaseTool {
                 ```
                 %s
                 ```
-                """, getDisplayName(), relativeFilePath, oldContent, newContent);
+                """, getDisplayName(), relativeFilePath, oldLength, newLength,
+                abbreviateForDisplay(oldContent), abbreviateForDisplay(newContent));
     }
 }

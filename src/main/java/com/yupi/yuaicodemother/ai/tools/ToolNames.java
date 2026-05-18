@@ -1,0 +1,17 @@
+package com.yupi.yuaicodemother.ai.tools;
+
+/**
+ * Agent 工具名称常量。
+ */
+public interface ToolNames {
+
+    String WRITE_FILE = "writeFile";
+
+    String MODIFY_FILE = "modifyFile";
+
+    String READ_FILE = "readFile";
+
+    String DELETE_FILE = "deleteFile";
+
+    String READ_DIR = "readDir";
+}

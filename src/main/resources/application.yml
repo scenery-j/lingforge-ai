@@ -17,10 +17,21 @@ spring:
     redis:
       host: localhost
       port: 6379
-      password:
-      ttl: 3600
   profiles:
     active: local
+  # AI
+  ai:
+    model:
+      chat: openai
+      embedding: none
+    openai:
+      api-key: ${AI_DEEPSEEK_API_KEY:${DEEPSEEK_API_KEY:}}
+      base-url: ${AI_DEEPSEEK_BASE_URL:https://api.deepseek.com}
+      chat:
+        completions-path: /v1/chat/completions
+        options:
+          model: ${AI_DEEPSEEK_MODEL:deepseek-chat}
+          max-tokens: 16384
 server:
   port: 8123
   servlet:
@@ -40,25 +51,6 @@ knife4j:
   enable: true
   setting:
     language: zh_cn
-# AI
-langchain4j:
-  open-ai:
-    chat-model:
-      base-url: https://api.deepseek.com
-      api-key: sk-130eda430b5646ef886d23833e667b2f
-      model-name: deepseek-v4-pro
-#      strict-json-schema: true
-#      response-format: json_object
-      max-tokens: 8192
-      log-requests: true
-      log-responses: true
-    streaming-chat-model:
-      base-url: https://api.deepseek.com
-      api-key: sk-130eda430b5646ef886d23833e667b2f
-      model-name: deepseek-v4-pro
-      max-tokens: 8192
-      log-requests: true
-      log-responses: true
 # 添加 COS 对象存储配置（需要从腾讯云获取）
 cos:
   client:

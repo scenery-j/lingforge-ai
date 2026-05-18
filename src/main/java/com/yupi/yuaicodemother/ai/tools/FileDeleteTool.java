@@ -1,17 +1,15 @@
 package com.yupi.yuaicodemother.ai.tools;
 
 import cn.hutool.json.JSONObject;
-import com.yupi.yuaicodemother.constant.AppConstant;
-import dev.langchain4j.agent.tool.P;
-import dev.langchain4j.agent.tool.Tool;
-import dev.langchain4j.agent.tool.ToolMemoryId;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 
 /**
  * 文件删除工具
@@ -19,21 +17,17 @@ import java.nio.file.Paths;
  */
 @Slf4j
 @Component
-public class FileDeleteTool extends BaseTool {
+public class FileDeleteTool implements ToolDisplayFormatter {
 
-    @Tool("删除指定路径的文件")
+    @Tool(name = ToolNames.DELETE_FILE, description = "删除指定相对路径的文件")
     public String deleteFile(
-            @P("文件的相对路径")
+            @ToolParam(description = "文件的相对路径")
             String relativeFilePath,
-            @ToolMemoryId Long appId
+            ToolContext toolContext
     ) {
         try {
-            Path path = Paths.get(relativeFilePath);
-            if (!path.isAbsolute()) {
-                String projectDirName = "vue_project_" + appId;
-                Path projectRoot = Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR, projectDirName);
-                path = projectRoot.resolve(relativeFilePath);
-            }
+            Long appId = ToolContextUtils.getAppId(toolContext);
+            Path path = ToolFileResolver.resolveInProject(appId, relativeFilePath);
             if (!Files.exists(path)) {
                 return "警告：文件不存在，无需删除 - " + relativeFilePath;
             }
@@ -75,7 +69,7 @@ public class FileDeleteTool extends BaseTool {
 
     @Override
     public String getToolName() {
-        return "deleteFile";
+        return ToolNames.DELETE_FILE;
     }
 
     @Override

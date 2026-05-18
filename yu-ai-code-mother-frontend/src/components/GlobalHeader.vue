@@ -47,18 +47,39 @@
         <span>所有应用</span>
         <FilterOutlined />
       </div>
-      <button
+      <div
         v-for="app in sidebarApps"
         :key="app.id"
-        class="task-item"
-        :class="{ 'task-item--active': isCurrentApp(app.id) }"
-        type="button"
-        :title="app.appName || '未命名应用'"
-        @click="goToApp(app.id)"
+        class="task-item-wrap"
+        :class="{ 'task-item-wrap--active': isCurrentApp(app.id) }"
       >
-        <AppstoreOutlined />
-        <span>{{ app.appName || '未命名应用' }}</span>
-      </button>
+        <button
+          class="task-item"
+          type="button"
+          :title="app.appName || '未命名应用'"
+          @click="goToApp(app.id)"
+        >
+          <AppstoreOutlined />
+          <span>{{ app.appName || '未命名应用' }}</span>
+        </button>
+        <a-popconfirm
+          title="确定删除这个应用吗？"
+          ok-text="删除"
+          cancel-text="取消"
+          placement="right"
+          @confirm="deleteSidebarApp(app.id)"
+        >
+          <button
+            class="task-delete-btn"
+            type="button"
+            aria-label="删除应用"
+            title="删除应用"
+            @click.stop
+          >
+            <DeleteOutlined />
+          </button>
+        </a-popconfirm>
+      </div>
       <div v-if="loginUserStore.loginUser.id && sidebarApps.length === 0" class="task-empty">
         暂无作品
       </div>
@@ -109,10 +130,11 @@ import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/loginUser.ts'
 import { userLogout } from '@/api/userController.ts'
-import { listMyAppVoByPage } from '@/api/appController.ts'
+import { deleteApp, listMyAppVoByPage } from '@/api/appController.ts'
 import {
   AppstoreOutlined,
   ClockCircleOutlined,
+  DeleteOutlined,
   EditOutlined,
   FilterOutlined,
   FolderAddOutlined,
@@ -213,6 +235,27 @@ const goToApp = (appId: string | number | undefined) => {
 
 const isCurrentApp = (appId: string | number | undefined) => {
   return appId && route.path === `/app/chat/${appId}`
+}
+
+const deleteSidebarApp = async (appId: string | number | undefined) => {
+  if (!appId) {
+    return
+  }
+  try {
+    const res = await deleteApp({ id: appId as number })
+    if (res.data.code === 0) {
+      message.success('删除成功')
+      sidebarApps.value = sidebarApps.value.filter((app) => app.id !== appId)
+      if (isCurrentApp(appId)) {
+        await router.push('/')
+      }
+      return
+    }
+    message.error('删除失败：' + res.data.message)
+  } catch (error) {
+    console.error('删除侧边栏应用失败：', error)
+    message.error('删除失败，请重试')
+  }
 }
 
 const handleNavClick = (key: string) => {
@@ -333,6 +376,7 @@ watch(
 
 .nav-item,
 .task-item,
+.task-item-wrap,
 .settings-trigger {
   width: 100%;
   min-height: 36px;
@@ -356,16 +400,63 @@ watch(
 }
 
 .nav-item:hover,
-.task-item:hover,
+.task-item-wrap:hover,
 .settings-trigger:hover {
   background: var(--manus-sidebar-hover);
 }
 
 .nav-item--primary,
 .nav-item--active,
-.task-item--active {
+.task-item-wrap--active {
   background: var(--manus-sidebar-hover);
   font-weight: 600;
+}
+
+.task-item-wrap {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 30px;
+  gap: 2px;
+  padding: 0 2px 0 0;
+}
+
+.task-item-wrap .task-item {
+  min-width: 0;
+  width: auto;
+}
+
+.task-item-wrap .task-item:hover {
+  background: transparent;
+}
+
+.task-delete-btn {
+  width: 26px;
+  height: 28px;
+  flex: none;
+  justify-self: center;
+  border: 0;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  color: var(--manus-text-subtle);
+  cursor: pointer;
+  opacity: 0.62;
+  transition:
+    opacity 160ms ease,
+    background 160ms ease,
+    color 160ms ease;
+}
+
+.task-item-wrap:hover .task-delete-btn,
+.task-delete-btn:focus-visible {
+  opacity: 1;
+}
+
+.task-delete-btn:hover {
+  background: #ffe8e8;
+  color: #c2413d;
 }
 
 .nav-badge {

@@ -2,17 +2,15 @@ package com.yupi.yuaicodemother.ai.tools;
 
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.json.JSONObject;
-import com.yupi.yuaicodemother.constant.AppConstant;
-import dev.langchain4j.agent.tool.P;
-import dev.langchain4j.agent.tool.Tool;
-import dev.langchain4j.agent.tool.ToolMemoryId;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.nio.file.StandardOpenOption;
 
 /**
@@ -21,24 +19,19 @@ import java.nio.file.StandardOpenOption;
  */
 @Slf4j
 @Component
-public class FileWriteTool extends BaseTool {
+public class FileWriteTool implements ToolDisplayFormatter {
 
-    @Tool("写入文件到指定路径")
+    @Tool(name = ToolNames.WRITE_FILE, description = "写入完整文件内容到指定相对路径；如果文件已存在会覆盖原文件")
     public String writeFile(
-            @P("文件的相对路径")
+            @ToolParam(description = "文件的相对路径，例如 src/pages/HomePage.vue")
             String relativeFilePath,
-            @P("要写入文件的内容")
+            @ToolParam(description = "要写入文件的完整内容，不要包含 Markdown 代码块标记")
             String content,
-            @ToolMemoryId Long appId
+            ToolContext toolContext
     ) {
         try {
-            Path path = Paths.get(relativeFilePath);
-            if (!path.isAbsolute()) {
-                // 相对路径处理，创建基于 appId 的项目目录
-                String projectDirName = "vue_project_" + appId;
-                Path projectRoot = Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR, projectDirName);
-                path = projectRoot.resolve(relativeFilePath);
-            }
+            Long appId = ToolContextUtils.getAppId(toolContext);
+            Path path = ToolFileResolver.resolveInProject(appId, relativeFilePath);
             // 创建父目录（如果不存在）
             Path parentDir = path.getParent();
             if (parentDir != null) {
@@ -60,7 +53,7 @@ public class FileWriteTool extends BaseTool {
 
     @Override
     public String getToolName() {
-        return "writeFile";
+        return ToolNames.WRITE_FILE;
     }
 
     @Override
@@ -73,11 +66,13 @@ public class FileWriteTool extends BaseTool {
         String relativeFilePath = arguments.getStr("relativeFilePath");
         String suffix = FileUtil.getSuffix(relativeFilePath);
         String content = arguments.getStr("content");
+        int length = content == null ? 0 : content.length();
         return String.format("""
                         [工具调用] %s %s
+                        内容长度：%d 字符
                         ```%s
                         %s
                         ```
-                        """, getDisplayName(), relativeFilePath, suffix, content);
+                        """, getDisplayName(), relativeFilePath, length, suffix, abbreviateForDisplay(content));
     }
 }

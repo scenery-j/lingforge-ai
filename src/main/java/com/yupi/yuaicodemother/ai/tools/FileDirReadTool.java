@@ -3,16 +3,14 @@ package com.yupi.yuaicodemother.ai.tools;
 import cn.hutool.core.io.FileUtil;
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONObject;
-import com.yupi.yuaicodemother.constant.AppConstant;
-import dev.langchain4j.agent.tool.P;
-import dev.langchain4j.agent.tool.Tool;
-import dev.langchain4j.agent.tool.ToolMemoryId;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 import java.util.List;
 import java.util.Set;
 
@@ -22,7 +20,7 @@ import java.util.Set;
  */
 @Slf4j
 @Component
-public class FileDirReadTool extends BaseTool {
+public class FileDirReadTool implements ToolDisplayFormatter {
 
     /**
      * 需要忽略的文件和目录
@@ -39,19 +37,15 @@ public class FileDirReadTool extends BaseTool {
             ".log", ".tmp", ".cache", ".lock"
     );
 
-    @Tool("读取目录结构，获取指定目录下的所有文件和子目录信息")
+    @Tool(name = ToolNames.READ_DIR, description = "读取目录结构，获取指定目录下的所有文件和子目录信息")
     public String readDir(
-            @P("目录的相对路径，为空则读取整个项目结构")
+            @ToolParam(description = "目录的相对路径，为空则读取整个项目结构", required = false)
             String relativeDirPath,
-            @ToolMemoryId Long appId
+            ToolContext toolContext
     ) {
         try {
-            Path path = Paths.get(relativeDirPath == null ? "" : relativeDirPath);
-            if (!path.isAbsolute()) {
-                String projectDirName = "vue_project_" + appId;
-                Path projectRoot = Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR, projectDirName);
-                path = projectRoot.resolve(relativeDirPath == null ? "" : relativeDirPath);
-            }
+            Long appId = ToolContextUtils.getAppId(toolContext);
+            Path path = ToolFileResolver.resolveInProject(appId, relativeDirPath);
             File targetDir = path.toFile();
             if (!targetDir.exists() || !targetDir.isDirectory()) {
                 return "错误：目录不存在或不是目录 - " + relativeDirPath;
@@ -73,7 +67,7 @@ public class FileDirReadTool extends BaseTool {
                     .forEach(file -> {
                         int depth = getRelativeDepth(targetDir, file);
                         String indent = "  ".repeat(depth);
-                        structure.append(indent).append(file.getName());
+                        structure.append(indent).append(file.getName()).append("\n");
                     });
             return structure.toString();
         } catch (Exception e) {
@@ -107,7 +101,7 @@ public class FileDirReadTool extends BaseTool {
 
     @Override
     public String getToolName() {
-        return "readDir";
+        return ToolNames.READ_DIR;
     }
 
     @Override
@@ -123,4 +117,4 @@ public class FileDirReadTool extends BaseTool {
         }
         return String.format("[工具调用] %s %s", getDisplayName(), relativeDirPath);
     }
-} 
+}

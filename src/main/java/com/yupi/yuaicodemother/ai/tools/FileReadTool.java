@@ -1,17 +1,15 @@
 package com.yupi.yuaicodemother.ai.tools;
 
 import cn.hutool.json.JSONObject;
-import com.yupi.yuaicodemother.constant.AppConstant;
-import dev.langchain4j.agent.tool.P;
-import dev.langchain4j.agent.tool.Tool;
-import dev.langchain4j.agent.tool.ToolMemoryId;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.model.ToolContext;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.ai.tool.annotation.ToolParam;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.Paths;
 
 /**
  * 文件读取工具
@@ -19,21 +17,17 @@ import java.nio.file.Paths;
  */
 @Slf4j
 @Component
-public class FileReadTool extends BaseTool {
+public class FileReadTool implements ToolDisplayFormatter {
 
-    @Tool("读取指定路径的文件内容")
+    @Tool(name = ToolNames.READ_FILE, description = "读取指定相对路径的文件内容")
     public String readFile(
-            @P("文件的相对路径")
+            @ToolParam(description = "文件的相对路径")
             String relativeFilePath,
-            @ToolMemoryId Long appId
+            ToolContext toolContext
     ) {
         try {
-            Path path = Paths.get(relativeFilePath);
-            if (!path.isAbsolute()) {
-                String projectDirName = "vue_project_" + appId;
-                Path projectRoot = Paths.get(AppConstant.CODE_OUTPUT_ROOT_DIR, projectDirName);
-                path = projectRoot.resolve(relativeFilePath);
-            }
+            Long appId = ToolContextUtils.getAppId(toolContext);
+            Path path = ToolFileResolver.resolveInProject(appId, relativeFilePath);
             if (!Files.exists(path) || !Files.isRegularFile(path)) {
                 return "错误：文件不存在或不是文件 - " + relativeFilePath;
             }
@@ -47,7 +41,7 @@ public class FileReadTool extends BaseTool {
 
     @Override
     public String getToolName() {
-        return "readFile";
+        return ToolNames.READ_FILE;
     }
 
     @Override
@@ -60,4 +54,4 @@ public class FileReadTool extends BaseTool {
         String relativeFilePath = arguments.getStr("relativeFilePath");
         return String.format("[工具调用] %s %s", getDisplayName(), relativeFilePath);
     }
-} 
+}

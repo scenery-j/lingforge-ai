@@ -1,0 +1,122 @@
+:root {
+  --manus-bg: #f7f7f5;
+  --manus-sidebar: #ececea;
+  --manus-sidebar-hover: #dfdfdc;
+  --manus-surface: #ffffff;
+  --manus-surface-soft: #f6f6f4;
+  --manus-border: #e3e3df;
+  --manus-border-strong: #d6d6d1;
+  --manus-text: #292927;
+  --manus-text-muted: #6f6f68;
+  --manus-text-subtle: #9a9a92;
+  --manus-primary: #111111;
+  --manus-primary-hover: #2b2b28;
+  --manus-accent: #3b82f6;
+  --manus-warning: #f59e0b;
+  --manus-radius-sm: 6px;
+  --manus-radius-md: 10px;
+  --manus-radius-lg: 14px;
+  --manus-shadow-sm: 0 1px 2px rgba(17, 17, 17, 0.04);
+  --manus-shadow-md: 0 14px 40px rgba(17, 17, 17, 0.08);
+  --manus-sidebar-width: 240px;
+  color: var(--manus-text);
+  background: var(--manus-bg);
+  font-family:
+    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
+    'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#app {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  min-width: 320px;
+  background: var(--manus-bg);
+  color: var(--manus-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button,
+[role='button'],
+.ant-btn,
+.ant-menu-item {
+  cursor: pointer;
+}
+
+.ant-btn {
+  border-radius: var(--manus-radius-sm);
+  box-shadow: none;
+  font-weight: 500;
+}
+
+.ant-btn-primary {
+  background: var(--manus-primary);
+  border-color: var(--manus-primary);
+}
+
+.ant-btn-primary:not(:disabled):hover {
+  background: var(--manus-primary-hover);
+  border-color: var(--manus-primary-hover);
+}
+
+.ant-input,
+.ant-input-affix-wrapper,
+.ant-input-number,
+.ant-select-selector,
+.ant-picker,
+.ant-input-textarea textarea {
+  border-radius: var(--manus-radius-md) !important;
+  border-color: var(--manus-border) !important;
+  box-shadow: none !important;
+}
+
+.ant-input:focus,
+.ant-input-affix-wrapper-focused,
+.ant-input-number-focused,
+.ant-select-focused .ant-select-selector,
+.ant-input-textarea textarea:focus {
+  border-color: var(--manus-primary) !important;
+  box-shadow: 0 0 0 3px rgba(17, 17, 17, 0.08) !important;
+}
+
+.ant-card {
+  border-color: var(--manus-border);
+  border-radius: var(--manus-radius-lg);
+  box-shadow: var(--manus-shadow-sm);
+}
+
+.ant-card-head {
+  border-color: var(--manus-border) !important;
+}
+
+.ant-tag {
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
