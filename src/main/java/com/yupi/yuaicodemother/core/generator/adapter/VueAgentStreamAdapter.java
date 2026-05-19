@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import com.alibaba.cloud.ai.graph.NodeOutput;
 import com.alibaba.cloud.ai.graph.streaming.StreamingOutput;
 import com.yupi.yuaicodemother.ai.tools.ToolDisplayService;
+import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
@@ -30,6 +31,8 @@ import java.util.Set;
 @Slf4j
 public class VueAgentStreamAdapter {
 
+    private static final int STREAM_TOOL_ARGUMENT_PREVIEW_LIMIT = 240;
+
     private final ToolDisplayService toolDisplayService;
 
     public VueAgentStreamAdapter(ToolDisplayService toolDisplayService) {
@@ -37,30 +40,39 @@ public class VueAgentStreamAdapter {
     }
 
     public Flux<String> adapt(Flux<NodeOutput> nodeOutputs) {
+        return adaptEvents(nodeOutputs, null, null)
+                .map(WorkflowStreamEvent::displayText)
+                .filter(StrUtil::isNotBlank);
+    }
+
+    public Flux<WorkflowStreamEvent> adaptEvents(Flux<NodeOutput> nodeOutputs, Long appId, String codeGenType) {
         VueProjectStreamState streamState = new VueProjectStreamState();
         return nodeOutputs
                 // START/END 只是图运行边界，不需要透传给前端。
                 .filter(output -> !output.isSTART() && !output.isEND())
                 // 保证子流的顺序性， 和 flatMap 一样的都是 1:N 产生多个元素， 但是 concatMap 会保证顺序， 需要等一个元素转化完子流发送完毕之后，才会处理下一个元素转化， flatMap 是同时处理多个元素转换，转换之后的元素顺序是乱序的
-                .concatMap(output -> toStreamMessages(output, streamState))
-                .filter(StrUtil::isNotBlank);
+                .concatMap(output -> toStreamMessages(output, streamState, appId, codeGenType))
+                .filter(event -> event != null && StrUtil.isNotBlank(event.displayText()));
     }
 
-    private Flux<String> toStreamMessages(NodeOutput output, VueProjectStreamState streamState) {
+    private Flux<WorkflowStreamEvent> toStreamMessages(NodeOutput output,
+                                                       VueProjectStreamState streamState,
+                                                       Long appId,
+                                                       String codeGenType) {
         Message streamingMessage = extractStreamingMessage(output);
         if (streamingMessage != null) {
-            return toStreamMessage(streamingMessage, streamState, true);
+            return toStreamMessage(streamingMessage, streamState, true, appId, codeGenType, output.node());
         }
         // 部分节点不会以 StreamingOutput 形式返回，而是把消息列表放在 state.messages 中。
         Object messagesValue = output.state() == null ? null : output.state().data().get("messages");
         if (messagesValue instanceof Message message) {
-            return toStreamMessage(message, streamState, false);
+            return toStreamMessage(message, streamState, false, appId, codeGenType, output.node());
         }
         if (messagesValue instanceof Collection<?> messages) {
             return Flux.fromIterable(messages)
                     .filter(Message.class::isInstance)
                     .map(Message.class::cast)
-                    .concatMap(message -> toStreamMessage(message, streamState, false));
+                    .concatMap(message -> toStreamMessage(message, streamState, false, appId, codeGenType, output.node()));
         }
         return Flux.empty();
     }
@@ -72,7 +84,12 @@ public class VueAgentStreamAdapter {
         return null;
     }
 
-    private Flux<String> toStreamMessage(Message message, VueProjectStreamState streamState, boolean streaming) {
+    private Flux<WorkflowStreamEvent> toStreamMessage(Message message,
+                                                      VueProjectStreamState streamState,
+                                                      boolean streaming,
+                                                      Long appId,
+                                                      String codeGenType,
+                                                      String node) {
         // 工具调用请求
         if (message instanceof AssistantMessage assistantMessage) {
             List<AssistantMessage.ToolCall> toolCalls = assistantMessage.getToolCalls();
@@ -81,10 +98,9 @@ public class VueAgentStreamAdapter {
                 return Flux.fromIterable(toolCalls)
                         .filter(Objects::nonNull)
                         .filter(toolCall -> toolDisplayService.isDisplayableTool(toolCall.name()))
-                        .filter(toolCall -> streamState.seenToolRequestIds.add(toolCall.id()))
-                        .map(toolCall -> formatToolRequest(toolCall, streamState));
+                        .concatMap(toolCall -> toToolRequestEvents(toolCall, streamState, appId, codeGenType, node));
             }
-            return toAssistantText(assistantMessage, streamState, streaming);
+            return toAssistantText(assistantMessage, streamState, streaming, node);
         }
         // 工具调用工结果
         if (message instanceof ToolResponseMessage toolResponseMessage) {
@@ -92,26 +108,27 @@ public class VueAgentStreamAdapter {
                     .filter(Objects::nonNull)
                     .filter(toolResponse -> toolDisplayService.isDisplayableTool(toolResponse.name()))
                     .filter(toolResponse -> streamState.seenToolResponseIds.add(toolResponse.id()))
-                    .map(toolResponse -> formatToolResponse(toolResponse, streamState));
+                    .map(toolResponse -> toToolResponseEvent(toolResponse, streamState, appId, codeGenType, node));
         }
         return Flux.empty();
     }
 
-    private Flux<String> toAssistantText(AssistantMessage assistantMessage,
-                                         VueProjectStreamState streamState,
-                                         boolean streaming) {
+    private Flux<WorkflowStreamEvent> toAssistantText(AssistantMessage assistantMessage,
+                                                      VueProjectStreamState streamState,
+                                                      boolean streaming,
+                                                      String node) {
         String text = assistantMessage.getText();
         if (StrUtil.isBlank(text)) {
             return Flux.empty();
         }
         if (streaming) {
             streamState.hasStreamingText = true;
-            return Flux.just(text);
+            return Flux.just(WorkflowStreamEvent.text(node, text));
         }
         // 如果已经收到增量文本，最终 state 里可能再次出现完整文本；这里去重避免前端重复显示。
         if (!streamState.hasStreamingText && streamState.seenAssistantTexts.add(text)) {
             log.debug("接收非流式完整文本，length={}", text.length());
-            return Flux.just(text);
+            return Flux.just(WorkflowStreamEvent.text(node, text));
         }
         log.debug("忽略重复完整文本，length={}", text.length());
         return Flux.empty();
@@ -124,11 +141,92 @@ public class VueAgentStreamAdapter {
      * @param streamState
      * @return
      */
-    private String formatToolRequest(AssistantMessage.ToolCall toolCall, VueProjectStreamState streamState) {
-        // Spring AI 的 ToolResponse 只带响应 id，不带原始参数；这里先按 id 暂存参数供后续展示。
-        streamState.toolArguments.put(toolCall.id(), toolCall.arguments());
+    private WorkflowStreamEvent toToolRequestEvent(AssistantMessage.ToolCall toolCall,
+                                                   VueProjectStreamState streamState,
+                                                   Long appId,
+                                                   String codeGenType,
+                                                   String node) {
         log.debug("接收工具调用请求，toolId={}, toolName={}", toolCall.id(), toolCall.name());
-        return toolDisplayService.formatToolRequest(toolCall);
+        return WorkflowStreamEvent.fileOperation(
+                appId,
+                codeGenType,
+                node,
+                toolDisplayService.formatToolRequest(toolCall),
+                Map.of(
+                        "phase", "request",
+                        "id", toolCall.id(),
+                        "name", toolCall.name(),
+                        "arguments", StrUtil.blankToDefault(toolCall.arguments(), "{}")
+                ),
+                false
+        );
+    }
+
+    private Flux<WorkflowStreamEvent> toToolRequestEvents(AssistantMessage.ToolCall toolCall,
+                                                          VueProjectStreamState streamState,
+                                                          Long appId,
+                                                          String codeGenType,
+                                                          String node) {
+        String currentArguments = StrUtil.blankToDefault(toolCall.arguments(), "{}");
+        String previousArguments = streamState.toolArguments.put(toolCall.id(), currentArguments);
+        WorkflowStreamEvent requestEvent = null;
+        if (streamState.seenToolRequestIds.add(toolCall.id())) {
+            requestEvent = toToolRequestEvent(toolCall, streamState, appId, codeGenType, node);
+        }
+        WorkflowStreamEvent chunkEvent = toToolArgumentChunkEvent(toolCall, previousArguments, currentArguments, appId, codeGenType, node);
+        if (requestEvent != null && chunkEvent != null) {
+            return Flux.just(requestEvent, chunkEvent);
+        }
+        if (requestEvent != null) {
+            return Flux.just(requestEvent);
+        }
+        if (chunkEvent != null) {
+            return Flux.just(chunkEvent);
+        }
+        return Flux.empty();
+    }
+
+    private WorkflowStreamEvent toToolArgumentChunkEvent(AssistantMessage.ToolCall toolCall,
+                                                         String previousArguments,
+                                                         String currentArguments,
+                                                         Long appId,
+                                                         String codeGenType,
+                                                         String node) {
+        if (StrUtil.isBlank(currentArguments)) {
+            return null;
+        }
+        String delta = resolveToolArgumentDelta(previousArguments, currentArguments);
+        if (StrUtil.isBlank(delta)) {
+            return null;
+        }
+        return WorkflowStreamEvent.fileOperation(
+                appId,
+                codeGenType,
+                node,
+                "",
+                Map.of(
+                        "phase", "request_chunk",
+                        "id", toolCall.id(),
+                        "name", toolCall.name(),
+                        "arguments", currentArguments,
+                        "delta", delta,
+                        "preview", StrUtil.maxLength(currentArguments, STREAM_TOOL_ARGUMENT_PREVIEW_LIMIT)
+                ),
+                false
+        );
+    }
+
+    private String resolveToolArgumentDelta(String previousArguments, String currentArguments) {
+        if (StrUtil.isBlank(previousArguments)) {
+            return currentArguments;
+        }
+        if (currentArguments.equals(previousArguments)) {
+            return "";
+        }
+        if (currentArguments.startsWith(previousArguments)) {
+            return currentArguments.substring(previousArguments.length());
+        }
+        return currentArguments;
     }
 
     /**
@@ -138,13 +236,28 @@ public class VueAgentStreamAdapter {
      * @param streamState
      * @return
      */
-    private String formatToolResponse(ToolResponseMessage.ToolResponse toolResponse,
-                                      VueProjectStreamState streamState) {
+    private WorkflowStreamEvent toToolResponseEvent(ToolResponseMessage.ToolResponse toolResponse,
+                                                    VueProjectStreamState streamState,
+                                                    Long appId,
+                                                    String codeGenType,
+                                                    String node) {
         String arguments = streamState.toolArguments.getOrDefault(toolResponse.id(), "{}");
         log.debug("接收工具调用响应，toolId={}, toolName={}, resultLength={}",
                 toolResponse.id(), toolResponse.name(),
                 toolResponse.responseData() == null ? 0 : toolResponse.responseData().length());
-        return toolDisplayService.formatToolResponse(toolResponse, arguments);
+        return WorkflowStreamEvent.fileOperation(
+                appId,
+                codeGenType,
+                node,
+                toolDisplayService.formatToolResponse(toolResponse, arguments),
+                Map.of(
+                        "phase", "executed",
+                        "id", toolResponse.id(),
+                        "name", toolResponse.name(),
+                        "arguments", arguments,
+                        "result", StrUtil.blankToDefault(toolResponse.responseData(), "")
+                )
+        );
     }
 
     private static class VueProjectStreamState {

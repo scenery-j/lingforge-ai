@@ -34,6 +34,17 @@ public class VueProjectBuildNode implements NodeAction {
                 : generatedCodeDir;
         log.info("工作流 Vue 构建完成，runId={}, success={}", runId, buildResult.success());
         int stepNo = CodeGenWorkflowState.currentStepNo(state) + 1;
+        int retryCount = CodeGenWorkflowState.retryCount(state);
+        String failureStage = "";
+        String failureFingerprint = "";
+        int sameFailureCount = 0;
+        if (!buildResult.success()) {
+            // 构建失败后既要允许回修，也要记住“是不是同一个错误反复出现”，供路由层止损。
+            retryCount++;
+            failureStage = "build";
+            failureFingerprint = normalizeFailureFingerprint(buildResult.message());
+            sameFailureCount = nextSameFailureCount(state, failureStage, failureFingerprint);
+        }
         String displayText = buildResult.success()
                 ? "\n\n### STEP " + stepNo + "：构建项目\n\n- 预览已准备就绪\n\n"
                 : "\n\n### STEP " + stepNo + "：构建项目\n\n- 构建失败：" + buildResult.message() + "\n\n";
@@ -47,9 +58,34 @@ public class VueProjectBuildNode implements NodeAction {
         );
         Map<String, Object> result = new HashMap<>();
         result.put(CodeGenWorkflowState.BUILD_RESULT_DIR, buildResultDir);
+        result.put(CodeGenWorkflowState.BUILD_SUCCESS, buildResult.success());
+        result.put(CodeGenWorkflowState.BUILD_ERROR_MESSAGE, buildResult.success() ? "" : buildResult.message());
+        result.put(CodeGenWorkflowState.RETRY_COUNT, retryCount);
+        result.put(CodeGenWorkflowState.LAST_FAILURE_STAGE, failureStage);
+        result.put(CodeGenWorkflowState.LAST_FAILURE_FINGERPRINT, failureFingerprint);
+        result.put(CodeGenWorkflowState.SAME_FAILURE_COUNT, sameFailureCount);
         result.put(CodeGenWorkflowState.CURRENT_STEP, "Vue 项目构建");
         result.put(CodeGenWorkflowState.CURRENT_STEP_NO, stepNo);
         result.put(CodeGenWorkflowState.WORKFLOW_EVENTS, List.of(event));
         return result;
+    }
+
+    private String normalizeFailureFingerprint(String message) {
+        if (message == null) {
+            return "build:unknown";
+        }
+        return message
+                .replaceAll("/Users/[^\\s]+", "<path>")
+                .replaceAll("vue_project_\\d+", "vue_project_<id>")
+                .replaceAll("\\d{2,}", "<n>")
+                .trim();
+    }
+
+    private int nextSameFailureCount(OverAllState state, String failureStage, String failureFingerprint) {
+        if (failureStage.equals(CodeGenWorkflowState.lastFailureStage(state))
+                && failureFingerprint.equals(CodeGenWorkflowState.lastFailureFingerprint(state))) {
+            return CodeGenWorkflowState.sameFailureCount(state) + 1;
+        }
+        return 1;
     }
 }

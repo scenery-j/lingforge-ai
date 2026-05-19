@@ -4,7 +4,9 @@ import cn.hutool.core.util.StrUtil;
 import lombok.Builder;
 
 import java.io.Serializable;
+import java.time.Instant;
 import java.util.Map;
+import java.util.UUID;
 
 /**
  * Graph 工作流对外输出的内部事件。
@@ -13,6 +15,7 @@ import java.util.Map;
  */
 @Builder
 public record WorkflowStreamEvent(
+        String eventId,
         String eventType,
         Long appId,
         String codeGenType,
@@ -20,6 +23,7 @@ public record WorkflowStreamEvent(
         Integer stepNo,
         String displayText,
         Map<String, Object> payload,
+        Long timestamp,
         boolean persistable
 ) implements Serializable {
 
@@ -30,7 +34,7 @@ public record WorkflowStreamEvent(
                                            String title,
                                            Map<String, Object> payload) {
         String displayText = StrUtil.format("\n\n### STEP {}：{}\n\n", stepNo, title);
-        return WorkflowStreamEvent.builder()
+        return builderWithDefaults("chat_step")
                 .eventType("chat_step")
                 .appId(appId)
                 .codeGenType(codeGenType)
@@ -48,7 +52,7 @@ public record WorkflowStreamEvent(
                                                   Integer stepNo,
                                                   String displayText,
                                                   Map<String, Object> payload) {
-        return WorkflowStreamEvent.builder()
+        return builderWithDefaults("build_status")
                 .eventType("build_status")
                 .appId(appId)
                 .codeGenType(codeGenType)
@@ -61,16 +65,42 @@ public record WorkflowStreamEvent(
     }
 
     public static WorkflowStreamEvent text(String node, String displayText) {
-        return WorkflowStreamEvent.builder()
+        return builderWithDefaults("stream_text")
                 .eventType("stream_text")
                 .node(node)
                 .displayText(displayText)
+                .payload(Map.of())
                 .persistable(false)
                 .build();
     }
 
+    public static WorkflowStreamEvent fileOperation(Long appId,
+                                                    String codeGenType,
+                                                    String node,
+                                                    String displayText,
+                                                    Map<String, Object> payload) {
+        return fileOperation(appId, codeGenType, node, displayText, payload, true);
+    }
+
+    public static WorkflowStreamEvent fileOperation(Long appId,
+                                                    String codeGenType,
+                                                    String node,
+                                                    String displayText,
+                                                    Map<String, Object> payload,
+                                                    boolean persistable) {
+        return builderWithDefaults("file_operation")
+                .eventType("file_operation")
+                .appId(appId)
+                .codeGenType(codeGenType)
+                .node(node)
+                .displayText(displayText)
+                .payload(payload)
+                .persistable(persistable)
+                .build();
+    }
+
     public static WorkflowStreamEvent error(Long appId, String codeGenType, String message) {
-        return WorkflowStreamEvent.builder()
+        return builderWithDefaults("app_error")
                 .eventType("app_error")
                 .appId(appId)
                 .codeGenType(codeGenType)
@@ -78,5 +108,39 @@ public record WorkflowStreamEvent(
                 .payload(Map.of("message", StrUtil.blankToDefault(message, "未知错误")))
                 .persistable(true)
                 .build();
+    }
+
+    public static WorkflowStreamEvent done(Long appId, String codeGenType) {
+        return builderWithDefaults("generation_done")
+                .eventType("generation_done")
+                .appId(appId)
+                .codeGenType(codeGenType)
+                .displayText("\n\n生成流程已完成。\n\n")
+                .payload(Map.of("success", true))
+                .persistable(true)
+                .build();
+    }
+
+    public WorkflowStreamEvent withRuntimeDefaults(Long fallbackAppId, String fallbackCodeGenType, String fallbackNode) {
+        return WorkflowStreamEvent.builder()
+                .eventId(StrUtil.blankToDefault(eventId, UUID.randomUUID().toString()))
+                .eventType(StrUtil.blankToDefault(eventType, "stream_text"))
+                .appId(appId == null ? fallbackAppId : appId)
+                .codeGenType(StrUtil.blankToDefault(codeGenType, fallbackCodeGenType))
+                .node(StrUtil.blankToDefault(node, fallbackNode))
+                .stepNo(stepNo)
+                .displayText(StrUtil.nullToDefault(displayText, ""))
+                .payload(payload == null ? Map.of() : payload)
+                .timestamp(timestamp == null ? Instant.now().toEpochMilli() : timestamp)
+                .persistable(persistable)
+                .build();
+    }
+
+    private static WorkflowStreamEventBuilder builderWithDefaults(String eventType) {
+        return WorkflowStreamEvent.builder()
+                .eventId(UUID.randomUUID().toString())
+                .eventType(eventType)
+                .payload(Map.of())
+                .timestamp(Instant.now().toEpochMilli());
     }
 }

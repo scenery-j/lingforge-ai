@@ -29,6 +29,7 @@ import com.yupi.yuaicodemother.service.ChatHistoryService;
 import com.yupi.yuaicodemother.service.ScreenshotService;
 import com.yupi.yuaicodemother.service.UserService;
 import com.yupi.yuaicodemother.workflow.CodeGenWorkflowRunner;
+import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -81,7 +82,7 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     private AppFileCleanupService appFileCleanupService;
 
     @Override
-    public Flux<String> chatToGenCode(Long appId, String message, User loginUser) {
+    public Flux<WorkflowStreamEvent> chatToGenCode(Long appId, String message, User loginUser) {
         // 1. 参数校验
         ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 ID 错误");
         ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "提示词不能为空");
@@ -100,28 +101,69 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         }
         // 先记录用户消息，即使后续 AI 调用失败，页面也能展示完整的失败上下文。
         chatHistoryService.addChatMessage(appId, message, ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
+        GenerationHistoryMarkdownBuilder historyBuilder = new GenerationHistoryMarkdownBuilder(app.getAppName());
         // Graph 工作流负责素材规划、提示词增强、AI 路由、ReactAgent 生成、质检和 Vue 构建。
-        StringBuilder responseBuilder = new StringBuilder();
-        return codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum)
-                .doOnNext(responseBuilder::append)
-                .doOnComplete(() -> recordAiResult(appId, loginUser.getId(),
-                        "AI回复结束", responseBuilder.length(), null))
-                .doOnError(error -> recordAiResult(appId, loginUser.getId(),
-                        "AI回复失败: " + error.getMessage(), responseBuilder.length(), error));
+        return codeGenWorkflowRunner.runEvents(appId, message, codeGenTypeEnum)
+                .doOnNext(historyBuilder::append)
+                .doOnComplete(() -> chatHistoryService.addChatEvent(
+                        appId,
+                        ChatHistoryMessageTypeEnum.AI.getValue(),
+                        "generation_summary",
+                        historyBuilder.buildSuccessMessage(),
+                        historyBuilder.buildSuccessMessage(),
+                        null,
+                        loginUser.getId()))
+                .doOnError(error -> chatHistoryService.addChatEvent(
+                        appId,
+                        ChatHistoryMessageTypeEnum.AI.getValue(),
+                        "app_error",
+                        historyBuilder.buildFailureMessage(error.getMessage()),
+                        historyBuilder.buildFailureMessage(error.getMessage()),
+                        null,
+                        loginUser.getId()));
     }
 
-    private void recordAiResult(Long appId,
-                                Long userId,
-                                String message,
-                                int responseLength,
-                                Throwable error) {
-        chatHistoryService.addChatMessage(appId, message, ChatHistoryMessageTypeEnum.AI.getValue(), userId);
-        if (error == null) {
-            log.info("AI 回复历史记录完成，appId={}, userId={}, responseLength={}", appId, userId, responseLength);
-            return;
+    private static final class GenerationHistoryMarkdownBuilder {
+
+        private final StringBuilder markdown = new StringBuilder();
+        private boolean hasError;
+
+        private GenerationHistoryMarkdownBuilder(String appName) {
+            markdown.append("## 生成过程记录\n\n");
+            markdown.append("应用名称：")
+                    .append(StrUtil.blankToDefault(appName, "未命名应用"))
+                    .append("\n\n");
         }
-        log.warn("AI 回复历史记录失败兜底完成，appId={}, userId={}, receivedLength={}, error={}",
-                appId, userId, responseLength, error.getMessage());
+
+        private void append(WorkflowStreamEvent event) {
+            if (event == null || !event.persistable()) {
+                return;
+            }
+            if ("app_error".equals(event.eventType())) {
+                hasError = true;
+            }
+            String content = StrUtil.trim(event.displayText());
+            if (StrUtil.isBlank(content)) {
+                return;
+            }
+            if ("generation_done".equals(event.eventType())) {
+                return;
+            }
+            markdown.append(content).append("\n\n");
+        }
+
+        private String buildSuccessMessage() {
+            if (hasError) {
+                return buildFailureMessage("工作流执行过程中出现错误，已停止后续步骤。");
+            }
+            return markdown.toString() + "## 生成完成\n\n本次生成流程已结束。";
+        }
+
+        private String buildFailureMessage(String errorMessage) {
+            return markdown.toString()
+                    + "## 生成失败\n\n"
+                    + StrUtil.blankToDefault(errorMessage, "生成过程中出现未知错误。");
+        }
     }
 
     @Override

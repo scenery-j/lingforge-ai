@@ -100,7 +100,14 @@ public class CodeGenWorkflowFactory {
                                     "skip_build", END,
                                     "finish", END
                             ))
-                    .addEdge("vue_project_builder", END);
+                    .addConditionalEdges("vue_project_builder",
+                            edge_async(new QualityRoute()),
+                            Map.of(
+                                    "retry", "code_generator",
+                                    "build", END,
+                                    "skip_build", END,
+                                    "finish", END
+                            ));
             CompiledGraph compiled = graph.compile();
             log.info("Spring AI Alibaba Graph 工作流编译完成\n{}",
                     compiled.getGraph(com.alibaba.cloud.ai.graph.GraphRepresentation.Type.MERMAID).content());

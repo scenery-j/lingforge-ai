@@ -31,8 +31,13 @@ public final class CodeGenWorkflowState {
     public static final String IMAGE_RESOURCES = "imageResources";
     public static final String GENERATED_CODE_DIR = "generatedCodeDir";
     public static final String BUILD_RESULT_DIR = "buildResultDir";
+    public static final String BUILD_SUCCESS = "buildSuccess";
+    public static final String BUILD_ERROR_MESSAGE = "buildErrorMessage";
     public static final String QUALITY_RESULT = "qualityResult";
     public static final String RETRY_COUNT = "retryCount";
+    public static final String LAST_FAILURE_STAGE = "lastFailureStage";
+    public static final String LAST_FAILURE_FINGERPRINT = "lastFailureFingerprint";
+    public static final String SAME_FAILURE_COUNT = "sameFailureCount";
     public static final String ERROR_MESSAGE = "errorMessage";
     public static final String CURRENT_STEP = "currentStep";
     public static final String CURRENT_STEP_NO = "currentStepNo";
@@ -50,7 +55,8 @@ public final class CodeGenWorkflowState {
             for (String key : List.of(
                     RUN_ID, APP_ID, ORIGINAL_PROMPT, ENHANCED_PROMPT, CODE_GEN_TYPE,
                     IMAGE_PLAN, CONTENT_IMAGES, ILLUSTRATIONS, DIAGRAMS, LOGOS, IMAGE_RESOURCES,
-                    GENERATED_CODE_DIR, BUILD_RESULT_DIR, QUALITY_RESULT, RETRY_COUNT,
+                    GENERATED_CODE_DIR, BUILD_RESULT_DIR, BUILD_SUCCESS, BUILD_ERROR_MESSAGE, QUALITY_RESULT, RETRY_COUNT,
+                    LAST_FAILURE_STAGE, LAST_FAILURE_FINGERPRINT, SAME_FAILURE_COUNT,
                     ERROR_MESSAGE, CURRENT_STEP, CURRENT_STEP_NO, WORKFLOW_EVENTS, GENERATION_STREAM)) {
                 strategies.put(key, new ReplaceStrategy());
             }
@@ -69,6 +75,7 @@ public final class CodeGenWorkflowState {
                 ENHANCED_PROMPT, originalPrompt,
                 CODE_GEN_TYPE, codeGenType.getValue(),
                 RETRY_COUNT, 0,
+                SAME_FAILURE_COUNT, 0,
                 CURRENT_STEP, "初始化",
                 CURRENT_STEP_NO, 0
         );
@@ -129,6 +136,40 @@ public final class CodeGenWorkflowState {
 
     public static QualityResult qualityResult(OverAllState state) {
         return state.value(QUALITY_RESULT, QualityResult.class).orElse(null);
+    }
+
+    public static boolean buildSuccess(OverAllState state) {
+        Object value = state.value(BUILD_SUCCESS, Object.class).orElse(Boolean.TRUE);
+        if (value instanceof Boolean bool) {
+            return bool;
+        }
+        if (value instanceof String text) {
+            return Boolean.parseBoolean(text);
+        }
+        return true;
+    }
+
+    public static String buildErrorMessage(OverAllState state) {
+        return state.value(BUILD_ERROR_MESSAGE, "");
+    }
+
+    public static String lastFailureStage(OverAllState state) {
+        return state.value(LAST_FAILURE_STAGE, "");
+    }
+
+    public static String lastFailureFingerprint(OverAllState state) {
+        return state.value(LAST_FAILURE_FINGERPRINT, "");
+    }
+
+    public static int sameFailureCount(OverAllState state) {
+        Object value = state.value(SAME_FAILURE_COUNT, Object.class).orElse(0);
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String text) {
+            return Integer.parseInt(text);
+        }
+        return 0;
     }
 
     public static Map<String, Object> step(String step) {

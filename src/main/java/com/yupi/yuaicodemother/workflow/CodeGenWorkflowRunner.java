@@ -29,6 +29,12 @@ public class CodeGenWorkflowRunner {
     }
 
     public Flux<String> run(Long appId, String message, CodeGenTypeEnum codeGenType) {
+        return runEvents(appId, message, codeGenType)
+                .map(WorkflowStreamEvent::displayText)
+                .filter(StrUtil::isNotBlank);
+    }
+
+    public Flux<WorkflowStreamEvent> runEvents(Long appId, String message, CodeGenTypeEnum codeGenType) {
         String runId = UUID.randomUUID().toString();
         log.info("启动 Graph 代码生成工作流，runId={}, appId={}, codeGenType={}", runId, appId, codeGenType.getValue());
         RunnableConfig config = RunnableConfig.builder()
@@ -37,64 +43,77 @@ public class CodeGenWorkflowRunner {
         WorkflowOutputState outputState = new WorkflowOutputState();
         return workflowFactory.compiledGraph()
                 .stream(CodeGenWorkflowState.initialState(runId, appId, message, codeGenType), config)
-                .concatMap(output -> toOutputChunks(output, outputState))
+                .concatMap(output -> toOutputEvents(output, outputState, appId, codeGenType))
                 .doOnComplete(() -> log.info("Graph 代码生成工作流完成，runId={}, appId={}", runId, appId))
                 .doOnError(error -> log.warn("Graph 工作流执行失败，runId={}, appId={}, error={}", runId, appId, error.getMessage(), error))
-                .onErrorResume(error -> Flux.just(WorkflowStreamEvent.error(appId, codeGenType.getValue(), error.getMessage()).displayText()))
-                .filter(StrUtil::isNotBlank);
+                // 这里把异常转成 app_error 事件继续向前端输出，调用方需要根据事件类型而不是 doOnError 判断失败。
+                .onErrorResume(error -> Flux.just(WorkflowStreamEvent.error(appId, codeGenType.getValue(), error.getMessage())))
+                .filter(event -> event != null && (StrUtil.isNotBlank(event.displayText()) || event.payload() != null));
     }
 
-    private Flux<String> toOutputChunks(NodeOutput output, WorkflowOutputState outputState) {
+    private Flux<WorkflowStreamEvent> toOutputEvents(NodeOutput output,
+                                                     WorkflowOutputState outputState,
+                                                     Long appId,
+                                                     CodeGenTypeEnum codeGenType) {
         if (output == null || output.isSTART() || output.isEND() || output.state() == null) {
             return Flux.empty();
         }
         String currentStep = output.state().value(CodeGenWorkflowState.CURRENT_STEP, "");
         log.info("Graph 节点完成，node={}, step={}", output.node(), currentStep);
         return Flux.concat(
-                toStreamingChunk(output),
-                toStateEventChunks(output, outputState)
+                toStreamingEvent(output, appId, codeGenType),
+                toStateEvents(output, outputState, appId, codeGenType)
         );
     }
 
-    private Flux<String> toStreamingChunk(NodeOutput output) {
+    private Flux<WorkflowStreamEvent> toStreamingEvent(NodeOutput output,
+                                                       Long appId,
+                                                       CodeGenTypeEnum codeGenType) {
         if (output instanceof StreamingOutput<?> streamingOutput) {
             Object originData = streamingOutput.getOriginData();
             if (originData instanceof WorkflowStreamEvent event) {
-                return Flux.just(event.displayText());
+                return Flux.just(event.withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
             }
             if (originData instanceof String text) {
-                return Flux.just(text);
+                return Flux.just(WorkflowStreamEvent.text(output.node(), text)
+                        .withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
             }
             String chunk = streamingOutput.chunk();
             if (StrUtil.isNotBlank(chunk)) {
-                return Flux.just(chunk);
+                return Flux.just(WorkflowStreamEvent.text(output.node(), chunk)
+                        .withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
             }
         }
         return Flux.empty();
     }
 
-    private Flux<String> toStateEventChunks(NodeOutput output, WorkflowOutputState outputState) {
+    private Flux<WorkflowStreamEvent> toStateEvents(NodeOutput output,
+                                                    WorkflowOutputState outputState,
+                                                    Long appId,
+                                                    CodeGenTypeEnum codeGenType) {
         Object eventsValue = output.state().data().get(CodeGenWorkflowState.WORKFLOW_EVENTS);
         if (eventsValue instanceof WorkflowStreamEvent event) {
-            return toEventChunk(output, event, outputState);
+            return toEvent(output, event, outputState, appId, codeGenType);
         }
         if (eventsValue instanceof Collection<?> events) {
             return Flux.fromIterable(events)
                     .filter(WorkflowStreamEvent.class::isInstance)
                     .map(WorkflowStreamEvent.class::cast)
-                    .concatMap(event -> toEventChunk(output, event, outputState));
+                    .concatMap(event -> toEvent(output, event, outputState, appId, codeGenType));
         }
         return Flux.empty();
     }
 
-    private Flux<String> toEventChunk(NodeOutput output,
-                                      WorkflowStreamEvent event,
-                                      WorkflowOutputState outputState) {
+    private Flux<WorkflowStreamEvent> toEvent(NodeOutput output,
+                                              WorkflowStreamEvent event,
+                                              WorkflowOutputState outputState,
+                                              Long appId,
+                                              CodeGenTypeEnum codeGenType) {
         String eventKey = output.node() + ":" + event.eventType() + ":" + event.stepNo() + ":" + event.displayText();
         if (!outputState.seenEvents.add(eventKey)) {
             return Flux.empty();
         }
-        return Flux.just(event.displayText());
+        return Flux.just(event.withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
     }
 
     private static class WorkflowOutputState {

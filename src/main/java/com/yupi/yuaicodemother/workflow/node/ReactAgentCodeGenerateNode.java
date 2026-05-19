@@ -2,6 +2,7 @@ package com.yupi.yuaicodemother.workflow.node;
 
 import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.action.NodeAction;
+import cn.hutool.core.util.StrUtil;
 import com.yupi.yuaicodemother.constant.AppConstant;
 import com.yupi.yuaicodemother.core.AiCodeGeneratorFacade;
 import com.yupi.yuaicodemother.exception.BusinessException;
@@ -50,7 +51,7 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
         );
         Flux<Object> generationStream = Flux.concat(
                         Flux.just(startEvent),
-                        aiCodeGeneratorFacade.generateAndSaveCodeStream(userMessage, codeGenType, appId).cast(Object.class)
+                        aiCodeGeneratorFacade.generateAndSaveCodeEventStream(userMessage, codeGenType, appId).cast(Object.class)
                 )
                 .doOnComplete(() -> log.info("工作流代码生成完成，runId={}, generatedCodeDir={}", runId, generatedCodeDir));
         Map<String, Object> result = new HashMap<>();
@@ -63,17 +64,35 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
 
     private String buildUserMessage(OverAllState state) {
         QualityResult qualityResult = CodeGenWorkflowState.qualityResult(state);
-        if (qualityResult == null || qualityResult.passed()) {
+        String buildErrorMessage = CodeGenWorkflowState.buildErrorMessage(state);
+        boolean hasQualityIssue = qualityResult != null && !qualityResult.passed();
+        boolean hasBuildError = StrUtil.isNotBlank(buildErrorMessage);
+        if (!hasQualityIssue && !hasBuildError) {
             return CodeGenWorkflowState.enhancedPrompt(state);
         }
         StringBuilder builder = new StringBuilder(CodeGenWorkflowState.enhancedPrompt(state));
-        builder.append("\n\n## 上次生成的代码存在以下问题，请修复\n");
-        if (qualityResult.getErrors() != null) {
-            qualityResult.getErrors().forEach(error -> builder.append("- ").append(error).append("\n"));
+        if (hasQualityIssue) {
+            builder.append("\n\n## 上次生成的代码存在以下问题，请修复\n");
+            if (qualityResult.getErrors() != null) {
+                qualityResult.getErrors().forEach(error -> builder.append("- ").append(error).append("\n"));
+            }
         }
-        if (qualityResult.getSuggestions() != null && !qualityResult.getSuggestions().isEmpty()) {
+        if (hasBuildError) {
+            // 把原始构建报错回灌给生成 Agent，让它优先修导入、路径、语法这类可执行错误。
+            builder.append("\n\n## 上次构建失败，请根据以下报错修复项目\n");
+            builder.append("```text\n")
+                    .append(buildErrorMessage)
+                    .append("\n```\n");
+        }
+        if (hasQualityIssue && qualityResult.getSuggestions() != null && !qualityResult.getSuggestions().isEmpty()) {
             builder.append("\n## 修复建议\n");
             qualityResult.getSuggestions().forEach(suggestion -> builder.append("- ").append(suggestion).append("\n"));
+        }
+        if (hasBuildError) {
+            builder.append("\n## 修复要求\n")
+                    .append("- 优先修复导致构建失败的导入、导出、类型、路径或语法错误\n")
+                    .append("- 修复后继续保持已有页面结构与功能完整\n")
+                    .append("- 修复完成后确保项目可以再次通过构建\n");
         }
         return builder.toString();
     }
