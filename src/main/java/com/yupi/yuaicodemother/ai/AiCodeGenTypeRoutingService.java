@@ -36,24 +36,29 @@ public class AiCodeGenTypeRoutingService {
      * 根据用户需求智能选择代码生成类型。
      */
     public CodeGenTypeEnum routeCodeGenType(String userPrompt) {
+        long startTime = System.currentTimeMillis();
+        log.info("开始 AI 路由代码生成类型，promptLength={}", userPrompt == null ? 0 : userPrompt.length());
         try {
             AssistantMessage response = routingAgent.call(userPrompt, RunnableConfig.builder()
                     .threadId("routing")
                     .build());
             CodeGenTypeEnum codeGenType = parseCodeGenType(response == null ? null : response.getText());
             if (codeGenType != null) {
+                log.info("AI 路由完成，codeGenType={}, cost={}ms", codeGenType.getValue(), System.currentTimeMillis() - startTime);
                 return codeGenType;
             }
             // 解析失败时直接暴露错误，让调用方和用户知道路由模型输出异常，而不是悄悄降级。
-            log.warn("AI 路由结果无法解析，原始输出: {}", response == null ? null : response.getText());
+            log.warn("AI 路由结果无法解析，outputLength={}, cost={}ms",
+                    response == null || response.getText() == null ? 0 : response.getText().length(),
+                    System.currentTimeMillis() - startTime);
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 路由输出无法解析，无法判断代码生成类型");
         } catch (BusinessException e) {
             throw e;
         } catch (NonTransientAiException e) {
-            log.warn("AI 路由模型调用失败: {}", e.getMessage());
+            log.warn("AI 路由模型调用失败，cost={}ms, error={}", System.currentTimeMillis() - startTime, e.getMessage());
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 路由模型调用失败：" + simplifyAiError(e.getMessage()));
         } catch (Exception e) {
-            log.warn("AI 路由失败: {}", e.getMessage(), e);
+            log.warn("AI 路由失败，cost={}ms, error={}", System.currentTimeMillis() - startTime, e.getMessage(), e);
             throw new BusinessException(ErrorCode.OPERATION_ERROR, "AI 路由失败：" + e.getMessage());
         }
     }

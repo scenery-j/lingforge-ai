@@ -40,6 +40,8 @@ public class StreamHandlerExecutor {
     public Flux<String> doExecute(Flux<String> originFlux,
                                   ChatHistoryService chatHistoryService,
                                   long appId, User loginUser, CodeGenTypeEnum codeGenType) {
+        log.info("选择 AI 流处理器，appId={}, userId={}, codeGenType={}",
+                appId, loginUser.getId(), codeGenType.getValue());
         return switch (codeGenType) {
             case VUE_PROJECT ->
                     vueProjectStreamHandler.handle(originFlux, chatHistoryService, appId, loginUser);

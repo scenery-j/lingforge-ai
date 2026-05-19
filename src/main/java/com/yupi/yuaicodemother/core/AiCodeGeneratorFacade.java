@@ -4,6 +4,7 @@ import com.yupi.yuaicodemother.core.generator.CodeGenerationStrategy;
 import com.yupi.yuaicodemother.exception.BusinessException;
 import com.yupi.yuaicodemother.exception.ErrorCode;
 import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
@@ -14,6 +15,7 @@ import java.util.Map;
 /**
  * AI 代码生成门面类，组合代码生成和保存功能。
  */
+@Slf4j
 @Service
 public class AiCodeGeneratorFacade {
 
@@ -30,6 +32,9 @@ public class AiCodeGeneratorFacade {
      * 统一入口：根据类型生成并保存代码（流式）。
      */
     public Flux<String> generateAndSaveCodeStream(String userMessage, CodeGenTypeEnum codeGenTypeEnum, Long appId) {
+        log.info("准备分发 AI 代码生成任务，appId={}, codeGenType={}, promptLength={}",
+                appId, codeGenTypeEnum == null ? null : codeGenTypeEnum.getValue(),
+                userMessage == null ? 0 : userMessage.length());
         return getStrategy(codeGenTypeEnum).generateAndSaveCodeStream(userMessage, appId);
     }
 

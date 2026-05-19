@@ -8,6 +8,7 @@ import com.yupi.yuaicodemother.core.generator.adapter.VueAgentStreamAdapter;
 import com.yupi.yuaicodemother.exception.BusinessException;
 import com.yupi.yuaicodemother.exception.ErrorCode;
 import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
@@ -17,6 +18,7 @@ import java.io.File;
 /**
  * Vue 工程代码生成策略。
  */
+@Slf4j
 @Component
 public class VueProjectCodeGenerationStrategy implements CodeGenerationStrategy {
 
@@ -41,10 +43,15 @@ public class VueProjectCodeGenerationStrategy implements CodeGenerationStrategy 
 
     @Override
     public Flux<String> generateAndSaveCodeStream(String userMessage, Long appId) {
+        log.info("开始流式生成 Vue 工程，appId={}, promptLength={}", appId, userMessage == null ? 0 : userMessage.length());
         try {
             return vueProjectAgent.stream(userMessage, buildConfig(appId))
+                    .doOnSubscribe(subscription -> log.debug("Vue ReactAgent 流已订阅，appId={}", appId))
+                    .doOnComplete(() -> log.info("Vue ReactAgent 流结束，appId={}", appId))
+                    .doOnError(error -> log.warn("Vue ReactAgent 流失败，appId={}, error={}", appId, error.getMessage(), error))
                     .transform(vueAgentStreamAdapter::adapt);
         } catch (GraphRunnerException e) {
+            log.warn("启动 Vue ReactAgent 流失败，appId={}, error={}", appId, e.getMessage(), e);
             return Flux.error(new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + e.getMessage()));
         }
     }
