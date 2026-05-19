@@ -7,6 +7,7 @@ import com.yupi.yuaicodemother.workflow.model.QualityResult;
 import com.yupi.yuaicodemother.workflow.service.CodeQualityService;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -31,10 +32,9 @@ public class CodeQualityCheckNode implements NodeAction {
             retryCount++;
         }
         log.info("工作流质量检查完成，runId={}, passed={}, retryCount={}", runId, result.passed(), retryCount);
-        return Map.of(
-                CodeGenWorkflowState.QUALITY_RESULT, result,
-                CodeGenWorkflowState.RETRY_COUNT, retryCount,
-                CodeGenWorkflowState.CURRENT_STEP, "代码质量检查"
-        );
+        Map<String, Object> nodeResult = new HashMap<>(CodeGenWorkflowState.stepEvent(state, "code_quality_check", "检查生成结果"));
+        nodeResult.put(CodeGenWorkflowState.QUALITY_RESULT, result);
+        nodeResult.put(CodeGenWorkflowState.RETRY_COUNT, retryCount);
+        return nodeResult;
     }
 }

@@ -35,6 +35,9 @@ public final class CodeGenWorkflowState {
     public static final String RETRY_COUNT = "retryCount";
     public static final String ERROR_MESSAGE = "errorMessage";
     public static final String CURRENT_STEP = "currentStep";
+    public static final String CURRENT_STEP_NO = "currentStepNo";
+    public static final String WORKFLOW_EVENTS = "workflowEvents";
+    public static final String GENERATION_STREAM = "generationStream";
 
     public static final int MAX_RETRY_COUNT = 1;
 
@@ -48,7 +51,7 @@ public final class CodeGenWorkflowState {
                     RUN_ID, APP_ID, ORIGINAL_PROMPT, ENHANCED_PROMPT, CODE_GEN_TYPE,
                     IMAGE_PLAN, CONTENT_IMAGES, ILLUSTRATIONS, DIAGRAMS, LOGOS, IMAGE_RESOURCES,
                     GENERATED_CODE_DIR, BUILD_RESULT_DIR, QUALITY_RESULT, RETRY_COUNT,
-                    ERROR_MESSAGE, CURRENT_STEP)) {
+                    ERROR_MESSAGE, CURRENT_STEP, CURRENT_STEP_NO, WORKFLOW_EVENTS, GENERATION_STREAM)) {
                 strategies.put(key, new ReplaceStrategy());
             }
             return strategies;
@@ -66,7 +69,8 @@ public final class CodeGenWorkflowState {
                 ENHANCED_PROMPT, originalPrompt,
                 CODE_GEN_TYPE, codeGenType.getValue(),
                 RETRY_COUNT, 0,
-                CURRENT_STEP, "初始化"
+                CURRENT_STEP, "初始化",
+                CURRENT_STEP_NO, 0
         );
     }
 
@@ -108,6 +112,17 @@ public final class CodeGenWorkflowState {
         return 0;
     }
 
+    public static int currentStepNo(OverAllState state) {
+        Object value = state.value(CURRENT_STEP_NO, Object.class).orElse(0);
+        if (value instanceof Number number) {
+            return number.intValue();
+        }
+        if (value instanceof String text) {
+            return Integer.parseInt(text);
+        }
+        return 0;
+    }
+
     public static ImageCollectionPlan imagePlan(OverAllState state) {
         return state.value(IMAGE_PLAN, ImageCollectionPlan.class).orElse(ImageCollectionPlan.empty());
     }
@@ -118,5 +133,22 @@ public final class CodeGenWorkflowState {
 
     public static Map<String, Object> step(String step) {
         return Map.of(CURRENT_STEP, step);
+    }
+
+    public static Map<String, Object> stepEvent(OverAllState state, String node, String title) {
+        int stepNo = currentStepNo(state) + 1;
+        WorkflowStreamEvent event = WorkflowStreamEvent.step(
+                appId(state),
+                state.value(CODE_GEN_TYPE, ""),
+                node,
+                stepNo,
+                title,
+                Map.of("title", title)
+        );
+        return Map.of(
+                CURRENT_STEP, title,
+                CURRENT_STEP_NO, stepNo,
+                WORKFLOW_EVENTS, List.of(event)
+        );
     }
 }

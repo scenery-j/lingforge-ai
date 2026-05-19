@@ -46,16 +46,14 @@ public class CodeGenWorkflowFactory {
                                   AiCodeGenTypeRoutingService routingService,
                                   AiCodeGeneratorFacade aiCodeGeneratorFacade,
                                   CodeQualityService codeQualityService,
-                                  VueProjectBuilder vueProjectBuilder,
-                                  CodeGenWorkflowEventPublisher eventPublisher) {
+                                  VueProjectBuilder vueProjectBuilder) {
         this.compiledGraph = createCompiledGraph(
                 imagePlanningService,
                 imageResourceCollector,
                 routingService,
                 aiCodeGeneratorFacade,
                 codeQualityService,
-                vueProjectBuilder,
-                eventPublisher);
+                vueProjectBuilder);
     }
 
     public CompiledGraph compiledGraph() {
@@ -67,8 +65,7 @@ public class CodeGenWorkflowFactory {
                                               AiCodeGenTypeRoutingService routingService,
                                               AiCodeGeneratorFacade aiCodeGeneratorFacade,
                                               CodeQualityService codeQualityService,
-                                              VueProjectBuilder vueProjectBuilder,
-                                              CodeGenWorkflowEventPublisher eventPublisher) {
+                                              VueProjectBuilder vueProjectBuilder) {
         try {
             StateGraph graph = new StateGraph("codegen_graph_workflow", CodeGenWorkflowState.keyStrategyFactory())
                     .addNode("image_plan", node_async(new ImagePlanNode(imagePlanningService)))
@@ -79,9 +76,9 @@ public class CodeGenWorkflowFactory {
                     .addNode("image_aggregator", node_async(new ImageAggregatorNode()))
                     .addNode("prompt_enhancer", node_async(new PromptEnhancerNode()))
                     .addNode("router", node_async(new RouteCodeGenTypeNode(routingService)))
-                    .addNode("code_generator", node_async(new ReactAgentCodeGenerateNode(aiCodeGeneratorFacade, eventPublisher)))
+                    .addNode("code_generator", node_async(new ReactAgentCodeGenerateNode(aiCodeGeneratorFacade)))
                     .addNode("code_quality_check", node_async(new CodeQualityCheckNode(codeQualityService)))
-                    .addNode("vue_project_builder", node_async(new VueProjectBuildNode(vueProjectBuilder, eventPublisher)))
+                    .addNode("vue_project_builder", node_async(new VueProjectBuildNode(vueProjectBuilder)))
                     .addEdge(START, "image_plan")
                     .addEdge("image_plan", "content_image_collector")
                     .addEdge("image_plan", "illustration_collector")

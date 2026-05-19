@@ -7,6 +7,7 @@ import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
 import com.yupi.yuaicodemother.workflow.CodeGenWorkflowState;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -25,9 +26,8 @@ public class RouteCodeGenTypeNode implements NodeAction {
     public Map<String, Object> apply(OverAllState state) {
         CodeGenTypeEnum routedType = routingService.routeCodeGenType(CodeGenWorkflowState.originalPrompt(state));
         log.info("工作流路由完成，runId={}, codeGenType={}", CodeGenWorkflowState.runId(state), routedType.getValue());
-        return Map.of(
-                CodeGenWorkflowState.CODE_GEN_TYPE, routedType.getValue(),
-                CodeGenWorkflowState.CURRENT_STEP, "AI 路由"
-        );
+        Map<String, Object> result = new HashMap<>(CodeGenWorkflowState.stepEvent(state, "router", "确认项目生成模式"));
+        result.put(CodeGenWorkflowState.CODE_GEN_TYPE, routedType.getValue());
+        return result;
     }
 }

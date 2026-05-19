@@ -7,13 +7,14 @@ import com.yupi.yuaicodemother.core.AiCodeGeneratorFacade;
 import com.yupi.yuaicodemother.exception.BusinessException;
 import com.yupi.yuaicodemother.exception.ErrorCode;
 import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
-import com.yupi.yuaicodemother.workflow.CodeGenWorkflowEventPublisher;
 import com.yupi.yuaicodemother.workflow.CodeGenWorkflowState;
+import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import com.yupi.yuaicodemother.workflow.model.QualityResult;
 import lombok.extern.slf4j.Slf4j;
+import reactor.core.publisher.Flux;
 
 import java.io.File;
-import java.time.Duration;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -23,12 +24,9 @@ import java.util.Map;
 public class ReactAgentCodeGenerateNode implements NodeAction {
 
     private final AiCodeGeneratorFacade aiCodeGeneratorFacade;
-    private final CodeGenWorkflowEventPublisher eventPublisher;
 
-    public ReactAgentCodeGenerateNode(AiCodeGeneratorFacade aiCodeGeneratorFacade,
-                                      CodeGenWorkflowEventPublisher eventPublisher) {
+    public ReactAgentCodeGenerateNode(AiCodeGeneratorFacade aiCodeGeneratorFacade) {
         this.aiCodeGeneratorFacade = aiCodeGeneratorFacade;
-        this.eventPublisher = eventPublisher;
     }
 
     @Override
@@ -41,15 +39,26 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
         String runId = CodeGenWorkflowState.runId(state);
         String userMessage = buildUserMessage(state);
         log.info("工作流开始生成代码，runId={}, appId={}, codeGenType={}", runId, appId, codeGenType.getValue());
-        aiCodeGeneratorFacade.generateAndSaveCodeStream(userMessage, codeGenType, appId)
-                .doOnNext(chunk -> eventPublisher.emit(runId, chunk))
-                .blockLast(Duration.ofMinutes(15));
         String generatedCodeDir = AppConstant.CODE_OUTPUT_ROOT_DIR + File.separator + codeGenType.getValue() + "_" + appId;
-        log.info("工作流代码生成完成，runId={}, generatedCodeDir={}", runId, generatedCodeDir);
-        return Map.of(
-                CodeGenWorkflowState.GENERATED_CODE_DIR, generatedCodeDir,
-                CodeGenWorkflowState.CURRENT_STEP, "ReactAgent 代码生成"
+        WorkflowStreamEvent startEvent = WorkflowStreamEvent.step(
+                appId,
+                codeGenType.getValue(),
+                "code_generator",
+                CodeGenWorkflowState.currentStepNo(state) + 1,
+                "生成项目代码",
+                Map.of("codeGenType", codeGenType.getValue())
         );
+        Flux<Object> generationStream = Flux.concat(
+                        Flux.just(startEvent),
+                        aiCodeGeneratorFacade.generateAndSaveCodeStream(userMessage, codeGenType, appId).cast(Object.class)
+                )
+                .doOnComplete(() -> log.info("工作流代码生成完成，runId={}, generatedCodeDir={}", runId, generatedCodeDir));
+        Map<String, Object> result = new HashMap<>();
+        result.put(CodeGenWorkflowState.GENERATED_CODE_DIR, generatedCodeDir);
+        result.put(CodeGenWorkflowState.CURRENT_STEP, "ReactAgent 代码生成");
+        result.put(CodeGenWorkflowState.CURRENT_STEP_NO, CodeGenWorkflowState.currentStepNo(state) + 1);
+        result.put(CodeGenWorkflowState.GENERATION_STREAM, generationStream);
+        return result;
     }
 
     private String buildUserMessage(OverAllState state) {

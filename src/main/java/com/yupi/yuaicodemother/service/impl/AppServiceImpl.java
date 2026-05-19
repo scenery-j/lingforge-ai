@@ -11,7 +11,6 @@ import com.yupi.yuaicodemother.ai.AiCodeGenTypeRoutingService;
 import com.yupi.yuaicodemother.constant.AppConstant;
 import com.yupi.yuaicodemother.core.AiCodeGeneratorFacade;
 import com.yupi.yuaicodemother.core.builder.VueProjectBuilder;
-import com.yupi.yuaicodemother.core.handler.StreamHandlerExecutor;
 import com.yupi.yuaicodemother.exception.BusinessException;
 import com.yupi.yuaicodemother.exception.ErrorCode;
 import com.yupi.yuaicodemother.exception.ThrowUtils;
@@ -70,9 +69,6 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     private ChatHistoryService chatHistoryService;
 
     @Resource
-    private StreamHandlerExecutor streamHandlerExecutor;
-
-    @Resource
     private VueProjectBuilder vueProjectBuilder;
 
     @Resource
@@ -105,8 +101,27 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         // 先记录用户消息，即使后续 AI 调用失败，页面也能展示完整的失败上下文。
         chatHistoryService.addChatMessage(appId, message, ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
         // Graph 工作流负责素材规划、提示词增强、AI 路由、ReactAgent 生成、质检和 Vue 构建。
-        Flux<String> codeStream = codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum);
-        return streamHandlerExecutor.doExecute(codeStream, chatHistoryService, appId, loginUser, codeGenTypeEnum);
+        StringBuilder responseBuilder = new StringBuilder();
+        return codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum)
+                .doOnNext(responseBuilder::append)
+                .doOnComplete(() -> recordAiResult(appId, loginUser.getId(),
+                        "AI回复结束", responseBuilder.length(), null))
+                .doOnError(error -> recordAiResult(appId, loginUser.getId(),
+                        "AI回复失败: " + error.getMessage(), responseBuilder.length(), error));
+    }
+
+    private void recordAiResult(Long appId,
+                                Long userId,
+                                String message,
+                                int responseLength,
+                                Throwable error) {
+        chatHistoryService.addChatMessage(appId, message, ChatHistoryMessageTypeEnum.AI.getValue(), userId);
+        if (error == null) {
+            log.info("AI 回复历史记录完成，appId={}, userId={}, responseLength={}", appId, userId, responseLength);
+            return;
+        }
+        log.warn("AI 回复历史记录失败兜底完成，appId={}, userId={}, receivedLength={}, error={}",
+                appId, userId, responseLength, error.getMessage());
     }
 
     @Override

@@ -7,6 +7,7 @@ import com.yupi.yuaicodemother.workflow.CodeGenWorkflowState;
 import com.yupi.yuaicodemother.workflow.model.ImageResource;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -33,9 +34,8 @@ public class PromptEnhancerNode implements NodeAction {
         }
         String enhancedPrompt = builder.toString();
         log.info("提示词增强完成，runId={}, length={}", CodeGenWorkflowState.runId(state), enhancedPrompt.length());
-        return Map.of(
-                CodeGenWorkflowState.ENHANCED_PROMPT, enhancedPrompt,
-                CodeGenWorkflowState.CURRENT_STEP, "提示词增强"
-        );
+        Map<String, Object> result = new HashMap<>(CodeGenWorkflowState.stepEvent(state, "prompt_enhancer", "整理生成上下文"));
+        result.put(CodeGenWorkflowState.ENHANCED_PROMPT, enhancedPrompt);
+        return result;
     }
 }

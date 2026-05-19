@@ -7,6 +7,7 @@ import com.yupi.yuaicodemother.workflow.model.ImageCollectionPlan;
 import com.yupi.yuaicodemother.workflow.service.ImagePlanningService;
 import lombok.extern.slf4j.Slf4j;
 
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -26,9 +27,8 @@ public class ImagePlanNode implements NodeAction {
         String runId = CodeGenWorkflowState.runId(state);
         ImageCollectionPlan plan = imagePlanningService.plan(CodeGenWorkflowState.originalPrompt(state), runId);
         log.info("工作流节点完成：素材规划，runId={}", runId);
-        return Map.of(
-                CodeGenWorkflowState.IMAGE_PLAN, plan,
-                CodeGenWorkflowState.CURRENT_STEP, "素材规划"
-        );
+        Map<String, Object> result = new HashMap<>(CodeGenWorkflowState.stepEvent(state, "image_plan", "分析需求并规划素材"));
+        result.put(CodeGenWorkflowState.IMAGE_PLAN, plan);
+        return result;
     }
 }
