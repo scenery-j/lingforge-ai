@@ -24,7 +24,7 @@ public class ChatStreamRecorder {
                 .doOnComplete(() -> {
                     chatHistoryService.addChatMessage(
                             appId,
-                            aiResponseBuilder.toString(),
+                            "AI回复结束",
                             ChatHistoryMessageTypeEnum.AI.getValue(),
                             loginUser.getId());
                     log.info("AI 回复历史记录完成，appId={}, userId={}, responseLength={}",

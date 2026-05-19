@@ -11,6 +11,7 @@ import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
+import org.springframework.web.reactive.function.client.WebClientResponseException;
 import reactor.core.publisher.Flux;
 
 import java.io.File;
@@ -48,11 +49,12 @@ public class VueProjectCodeGenerationStrategy implements CodeGenerationStrategy 
             return vueProjectAgent.stream(userMessage, buildConfig(appId))
                     .doOnSubscribe(subscription -> log.debug("Vue ReactAgent 流已订阅，appId={}", appId))
                     .doOnComplete(() -> log.info("Vue ReactAgent 流结束，appId={}", appId))
-                    .doOnError(error -> log.warn("Vue ReactAgent 流失败，appId={}, error={}", appId, error.getMessage(), error))
+                    .doOnError(error -> log.warn("Vue ReactAgent 流失败，appId={}, error={}", appId, simplifyAiError(error), error))
+                    .onErrorMap(error -> new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + simplifyAiError(error)))
                     .transform(vueAgentStreamAdapter::adapt);
         } catch (GraphRunnerException e) {
-            log.warn("启动 Vue ReactAgent 流失败，appId={}, error={}", appId, e.getMessage(), e);
-            return Flux.error(new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + e.getMessage()));
+            log.warn("启动 Vue ReactAgent 流失败，appId={}, error={}", appId, simplifyAiError(e), e);
+            return Flux.error(new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + simplifyAiError(e)));
         }
     }
 
@@ -64,5 +66,15 @@ public class VueProjectCodeGenerationStrategy implements CodeGenerationStrategy 
                 .threadId("app:" + appId + ":" + CodeGenTypeEnum.VUE_PROJECT.getValue())
                 .addMetadata(ToolContextUtils.APP_ID_KEY, appId)
                 .build();
+    }
+
+    private String simplifyAiError(Throwable error) {
+        if (error instanceof WebClientResponseException responseException) {
+            String responseBody = responseException.getResponseBodyAsString();
+            if (responseBody != null && !responseBody.isBlank()) {
+                return responseException.getStatusCode() + " " + responseBody;
+            }
+        }
+        return error.getMessage();
     }
 }

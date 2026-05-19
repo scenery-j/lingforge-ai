@@ -1,8 +1,12 @@
 package com.yupi.yuaicodemother.config;
 
 import com.alibaba.cloud.ai.graph.agent.ReactAgent;
+import com.alibaba.cloud.ai.graph.agent.hook.skills.SkillsAgentHook;
 import com.alibaba.cloud.ai.graph.checkpoint.savers.redis.RedisSaver;
+import com.alibaba.cloud.ai.graph.skills.registry.SkillRegistry;
+import com.alibaba.cloud.ai.graph.skills.registry.filesystem.FileSystemSkillRegistry;
 import com.yupi.yuaicodemother.ai.tools.VueProjectTool;
+import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RedissonClient;
 import org.springframework.ai.chat.model.ChatModel;
@@ -14,6 +18,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Spring AI Alibaba ReactAgent 装配中心。
@@ -25,6 +30,11 @@ import java.util.List;
 @Slf4j
 @Configuration
 public class AgentConfig {
+
+    private static final Set<String> VUE_PROJECT_SKILL_NAMES = Set.of(
+            "ui-ux-pro-max",
+            "frontend-design"
+    );
 
     /**
      * ReactAgent 的运行态检查点存储。
@@ -54,7 +64,8 @@ public class AgentConfig {
     @Bean
     public ReactAgent vueProjectAgent(ChatModel chatModel,
                                       RedisSaver redisSaver,
-                                      List<VueProjectTool> vueProjectTools) {
+                                      List<VueProjectTool> vueProjectTools,
+                                      SkillsAgentHook vueProjectSkillsHook) {
         if (CollectionUtils.isEmpty(vueProjectTools)) {
             throw new IllegalStateException("vueProjectAgent 至少需要注册一个 VueProjectTool");
         }
@@ -68,6 +79,29 @@ public class AgentConfig {
                 .systemPrompt(readPrompt("prompt/codegen-vue-project-system-prompt.txt"))
                 .saver(redisSaver)
                 .methodTools(vueProjectTools.toArray())
+                .hooks(List.of(vueProjectSkillsHook))
+                .returnReasoningContents(false)
+                .build();
+    }
+
+    @Bean
+    public SkillRegistry vueProjectSkillRegistry() {
+        String userSkillsDirectory = System.getProperty("user.home") + "/.agents/skills";
+        SkillRegistry fileSystemSkillRegistry = FileSystemSkillRegistry.builder()
+                .userSkillsDirectory(userSkillsDirectory)
+                .build();
+        SkillRegistry allowedSkillRegistry = new AllowedSkillRegistry(fileSystemSkillRegistry, VUE_PROJECT_SKILL_NAMES);
+        log.info("注册 Vue 工程 Agent Skills，count={}, skills={}",
+                allowedSkillRegistry.size(),
+                allowedSkillRegistry.listAll().stream().map(skill -> skill.getName()).toList());
+        return allowedSkillRegistry;
+    }
+
+    @Bean
+    public SkillsAgentHook vueProjectSkillsHook(SkillRegistry vueProjectSkillRegistry) {
+        return SkillsAgentHook.builder()
+                .skillRegistry(vueProjectSkillRegistry)
+                .autoReload(true)
                 .build();
     }
 
