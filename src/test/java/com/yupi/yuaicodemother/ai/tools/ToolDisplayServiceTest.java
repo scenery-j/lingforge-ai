@@ -5,9 +5,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 
+import java.util.List;
+
 class ToolDisplayServiceTest {
 
-    private final ToolDisplayService toolDisplayService = new ToolDisplayService();
+    private final ToolDisplayService toolDisplayService = new ToolDisplayService(List.of(new FileWriteTool(null)));
 
     @Test
     void formatToolRequest() {

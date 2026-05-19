@@ -2,6 +2,7 @@ package com.yupi.yuaicodemother.core.generator.adapter;
 
 import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.streaming.StreamingOutput;
+import com.yupi.yuaicodemother.ai.tools.FileWriteTool;
 import com.yupi.yuaicodemother.ai.tools.ToolDisplayService;
 import com.yupi.yuaicodemother.ai.tools.ToolNames;
 import org.junit.jupiter.api.Assertions;
@@ -15,7 +16,8 @@ import java.util.Map;
 
 class VueAgentStreamAdapterTest {
 
-    private final VueAgentStreamAdapter adapter = new VueAgentStreamAdapter(new ToolDisplayService());
+    private final VueAgentStreamAdapter adapter = new VueAgentStreamAdapter(
+            new ToolDisplayService(List.of(new FileWriteTool(null))));
 
     @Test
     void adaptStreamingTextAndToolMessages() {

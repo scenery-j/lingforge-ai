@@ -2,19 +2,18 @@ package com.yupi.yuaicodemother.config;
 
 import com.alibaba.cloud.ai.graph.agent.ReactAgent;
 import com.alibaba.cloud.ai.graph.checkpoint.savers.redis.RedisSaver;
-import com.yupi.yuaicodemother.ai.tools.FileDeleteTool;
-import com.yupi.yuaicodemother.ai.tools.FileDirReadTool;
-import com.yupi.yuaicodemother.ai.tools.FileModifyTool;
-import com.yupi.yuaicodemother.ai.tools.FileReadTool;
-import com.yupi.yuaicodemother.ai.tools.FileWriteTool;
+import com.yupi.yuaicodemother.ai.tools.VueProjectTool;
+import lombok.extern.slf4j.Slf4j;
 import org.redisson.api.RedissonClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.util.CollectionUtils;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 /**
  * Spring AI Alibaba ReactAgent 装配中心。
@@ -23,6 +22,7 @@ import java.nio.charset.StandardCharsets;
  * 会话隔离不靠“每个应用创建一个 Agent”，而是由调用方传入 threadId 和 metadata 完成，
  * 这样可以避免大量 per-app 对象缓存，同时仍保留每个应用的上下文记忆。</p>
  */
+@Slf4j
 @Configuration
 public class AgentConfig {
 
@@ -54,19 +54,20 @@ public class AgentConfig {
     @Bean
     public ReactAgent vueProjectAgent(ChatModel chatModel,
                                       RedisSaver redisSaver,
-                                      FileWriteTool fileWriteTool,
-                                      FileModifyTool fileModifyTool,
-                                      FileReadTool fileReadTool,
-                                      FileDeleteTool fileDeleteTool,
-                                      FileDirReadTool fileDirReadTool) {
+                                      List<VueProjectTool> vueProjectTools) {
+        if (CollectionUtils.isEmpty(vueProjectTools)) {
+            throw new IllegalStateException("vueProjectAgent 至少需要注册一个 VueProjectTool");
+        }
+        log.info("注册 Vue 工程 Agent 工具，count={}, tools={}",
+                vueProjectTools.size(),
+                vueProjectTools.stream().map(tool -> tool.getClass().getSimpleName()).toList());
         return ReactAgent.builder()
                 .name("vue_project_agent")
                 .description("生成和修改 Vue 工程")
                 .model(chatModel)
                 .systemPrompt(readPrompt("prompt/codegen-vue-project-system-prompt.txt"))
                 .saver(redisSaver)
-                // Vue 工程模式依赖工具调用写入多个文件，工具名必须和提示词、前端展示协议保持一致。
-                .methodTools(fileWriteTool, fileModifyTool, fileReadTool, fileDeleteTool, fileDirReadTool)
+                .methodTools(vueProjectTools.toArray())
                 .build();
     }
 
