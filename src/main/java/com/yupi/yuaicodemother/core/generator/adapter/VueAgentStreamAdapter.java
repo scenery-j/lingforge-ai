@@ -80,6 +80,7 @@ public class VueAgentStreamAdapter {
             if (!toolCalls.isEmpty()) {
                 return Flux.fromIterable(toolCalls)
                         .filter(Objects::nonNull)
+                        .filter(toolCall -> toolDisplayService.isDisplayableTool(toolCall.name()))
                         .filter(toolCall -> streamState.seenToolRequestIds.add(toolCall.id()))
                         .map(toolCall -> formatToolRequest(toolCall, streamState));
             }
@@ -89,6 +90,7 @@ public class VueAgentStreamAdapter {
         if (message instanceof ToolResponseMessage toolResponseMessage) {
             return Flux.fromIterable(toolResponseMessage.getResponses())
                     .filter(Objects::nonNull)
+                    .filter(toolResponse -> toolDisplayService.isDisplayableTool(toolResponse.name()))
                     .filter(toolResponse -> streamState.seenToolResponseIds.add(toolResponse.id()))
                     .map(toolResponse -> formatToolResponse(toolResponse, streamState));
         }

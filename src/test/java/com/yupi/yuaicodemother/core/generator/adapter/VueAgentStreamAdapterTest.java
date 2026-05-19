@@ -44,4 +44,25 @@ class VueAgentStreamAdapterTest {
         Assertions.assertTrue(String.join("", chunks).contains("[选择工具] 写入文件"));
         Assertions.assertTrue(String.join("", chunks).contains("[工具调用] 写入文件 src/App.vue"));
     }
+
+    @Test
+    void adaptShouldHideInternalSkillToolMessages() {
+        var skillToolCall = new AssistantMessage.ToolCall("skill-call-1", "function", "read_skill",
+                "{\"skill\":\"ui-ux-pro-max\"}");
+        var assistant = AssistantMessage.builder()
+                .content("")
+                .toolCalls(List.of(skillToolCall))
+                .build();
+        var toolResponse = ToolResponseMessage.builder()
+                .responses(List.of(new ToolResponseMessage.ToolResponse("skill-call-1", "read_skill", "large skill content")))
+                .build();
+        var messageState = new OverAllState(Map.of("messages", List.of(assistant, toolResponse)));
+
+        List<String> chunks = adapter.adapt(Flux.just(
+                com.alibaba.cloud.ai.graph.NodeOutput.of("node", "agent", messageState, null)
+        )).collectList().block();
+
+        Assertions.assertNotNull(chunks);
+        Assertions.assertTrue(chunks.isEmpty());
+    }
 }

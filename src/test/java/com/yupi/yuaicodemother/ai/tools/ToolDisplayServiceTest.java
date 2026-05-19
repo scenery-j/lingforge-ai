@@ -28,4 +28,12 @@ class ToolDisplayServiceTest {
         Assertions.assertTrue(result.contains("[工具调用] 写入文件 src/App.vue"));
         Assertions.assertTrue(result.contains("内容长度"));
     }
+
+    @Test
+    void unknownToolResponseShouldNotDisplay() {
+        var toolResponse = new ToolResponseMessage.ToolResponse("1", "read_skill", "skill content");
+        String result = toolDisplayService.formatToolResponse(toolResponse, "{}");
+        Assertions.assertEquals("", result);
+        Assertions.assertFalse(toolDisplayService.isDisplayableTool("read_skill"));
+    }
 }

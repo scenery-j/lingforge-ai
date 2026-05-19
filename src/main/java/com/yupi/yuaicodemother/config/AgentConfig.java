@@ -120,6 +120,28 @@ public class AgentConfig {
                 .build();
     }
 
+    @Bean
+    public ReactAgent imagePlanAgent(ChatModel chatModel) {
+        return ReactAgent.builder()
+                .name("image_plan_agent")
+                .description("为代码生成工作流规划可选素材收集任务")
+                .model(chatModel)
+                .systemPrompt(readPrompt("prompt/workflow-image-plan-system-prompt.txt"))
+                .returnReasoningContents(false)
+                .build();
+    }
+
+    @Bean
+    public ReactAgent qualityCheckAgent(ChatModel chatModel) {
+        return ReactAgent.builder()
+                .name("quality_check_agent")
+                .description("检查生成项目的代码质量")
+                .model(chatModel)
+                .systemPrompt(readPrompt("prompt/workflow-code-quality-system-prompt.txt"))
+                .returnReasoningContents(false)
+                .build();
+    }
+
     private ReactAgent buildAgent(String name, String description, String promptPath,
                                   ChatModel chatModel, RedisSaver redisSaver) {
         return ReactAgent.builder()

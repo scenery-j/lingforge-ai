@@ -25,9 +25,11 @@ import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
 import com.yupi.yuaicodemother.model.vo.AppVO;
 import com.yupi.yuaicodemother.model.vo.UserVO;
 import com.yupi.yuaicodemother.service.AppService;
+import com.yupi.yuaicodemother.service.AppFileCleanupService;
 import com.yupi.yuaicodemother.service.ChatHistoryService;
 import com.yupi.yuaicodemother.service.ScreenshotService;
 import com.yupi.yuaicodemother.service.UserService;
+import com.yupi.yuaicodemother.workflow.CodeGenWorkflowRunner;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -62,6 +64,9 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     private AiCodeGeneratorFacade aiCodeGeneratorFacade;
 
     @Resource
+    private CodeGenWorkflowRunner codeGenWorkflowRunner;
+
+    @Resource
     private ChatHistoryService chatHistoryService;
 
     @Resource
@@ -75,6 +80,9 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
 
     @Resource
     private AiCodeGenTypeRoutingService aiCodeGenTypeRoutingService;
+
+    @Resource
+    private AppFileCleanupService appFileCleanupService;
 
     @Override
     public Flux<String> chatToGenCode(Long appId, String message, User loginUser) {
@@ -96,8 +104,8 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         }
         // 先记录用户消息，即使后续 AI 调用失败，页面也能展示完整的失败上下文。
         chatHistoryService.addChatMessage(appId, message, ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
-        // AI 原始流只关心生成内容；历史记录、Vue 构建等后处理交给 StreamHandlerExecutor。
-        Flux<String> codeStream = aiCodeGeneratorFacade.generateAndSaveCodeStream(message, codeGenTypeEnum, appId);
+        // Graph 工作流负责素材规划、提示词增强、AI 路由、ReactAgent 生成、质检和 Vue 构建。
+        Flux<String> codeStream = codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum);
         return streamHandlerExecutor.doExecute(codeStream, chatHistoryService, appId, loginUser, codeGenTypeEnum);
     }
 
@@ -281,13 +289,21 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         if (appId <= 0) {
             return false;
         }
+        App app = this.getById(appId);
+        if (app == null) {
+            return false;
+        }
         // 先删除关联的对话历史
         try {
             chatHistoryService.deleteByAppId(appId);
         } catch (Exception e) {
-            log.error("删除应用关联的对话历史失败：{}", e.getMessage());
+            log.error("删除应用关联的对话历史失败，appId={}, error={}", appId, e.getMessage(), e);
         }
         // 删除应用
-        return super.removeById(id);
+        boolean removed = super.removeById(id);
+        if (removed) {
+            appFileCleanupService.cleanupAppFiles(app);
+        }
+        return removed;
     }
 }

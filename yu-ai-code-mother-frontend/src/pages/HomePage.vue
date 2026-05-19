@@ -3,7 +3,7 @@ import { reactive, ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/loginUser'
-import { addApp, listGoodAppVoByPage, listMyAppVoByPage } from '@/api/appController'
+import { addApp, listMyAppVoByPage } from '@/api/appController'
 import { getDeployUrl } from '@/config/env'
 import AppCard from '@/components/AppCard.vue'
 import {
@@ -26,13 +26,6 @@ const creating = ref(false)
 
 const myApps = ref<API.AppVO[]>([])
 const myAppsPage = reactive({
-  current: 1,
-  pageSize: 6,
-  total: 0,
-})
-
-const featuredApps = ref<API.AppVO[]>([])
-const featuredAppsPage = reactive({
   current: 1,
   pageSize: 6,
   total: 0,
@@ -123,24 +116,6 @@ const loadMyApps = async () => {
   }
 }
 
-const loadFeaturedApps = async () => {
-  try {
-    const res = await listGoodAppVoByPage({
-      pageNum: featuredAppsPage.current,
-      pageSize: featuredAppsPage.pageSize,
-      sortField: 'createTime',
-      sortOrder: 'desc',
-    })
-
-    if (res.data.code === 0 && res.data.data) {
-      featuredApps.value = res.data.data.records || []
-      featuredAppsPage.total = res.data.data.totalRow || 0
-    }
-  } catch (error) {
-    console.error('加载精选应用失败：', error)
-  }
-}
-
 const viewChat = (appId: string | number | undefined) => {
   if (appId) {
     router.push(`/app/chat/${appId}?view=1`)
@@ -155,7 +130,6 @@ const viewWork = (app: API.AppVO) => {
 
 onMounted(() => {
   loadMyApps()
-  loadFeaturedApps()
 })
 </script>
 
@@ -264,34 +238,6 @@ onMounted(() => {
       </div>
     </section>
 
-    <section class="app-section">
-      <div class="section-header">
-        <div>
-          <span>灵感库</span>
-          <h2>精选案例</h2>
-        </div>
-        <a-pagination
-          v-if="featuredAppsPage.total > featuredAppsPage.pageSize"
-          v-model:current="featuredAppsPage.current"
-          v-model:page-size="featuredAppsPage.pageSize"
-          :total="featuredAppsPage.total"
-          :show-size-changer="false"
-          size="small"
-          @change="loadFeaturedApps"
-        />
-      </div>
-      <a-empty v-if="featuredApps.length === 0" description="暂无精选案例" />
-      <div v-else class="app-grid">
-        <AppCard
-          v-for="app in featuredApps"
-          :key="app.id"
-          :app="app"
-          :featured="true"
-          @view-chat="viewChat"
-          @view-work="viewWork"
-        />
-      </div>
-    </section>
   </main>
 </template>
 
@@ -302,7 +248,7 @@ onMounted(() => {
   padding: 18px 32px 20px;
   background: var(--manus-bg);
   display: grid;
-  grid-template-rows: 42px minmax(330px, 1fr) auto auto;
+  grid-template-rows: 42px minmax(330px, 1fr) auto;
   row-gap: 14px;
 }
 
@@ -496,7 +442,7 @@ onMounted(() => {
   #homePage {
     height: calc(100vh - 64px);
     padding: 14px 16px 16px;
-    grid-template-rows: minmax(320px, 1fr) auto auto;
+    grid-template-rows: minmax(320px, 1fr) auto;
   }
 
   .workspace-topbar {

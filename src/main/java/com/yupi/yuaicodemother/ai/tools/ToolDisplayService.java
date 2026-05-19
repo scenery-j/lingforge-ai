@@ -29,22 +29,27 @@ public class ToolDisplayService {
                 .collect(Collectors.toUnmodifiableMap(VueProjectTool::toolName, Function.identity()));
     }
 
+    public boolean isDisplayableTool(String toolName) {
+        return toolMap.containsKey(toolName);
+    }
+
     public String formatToolRequest(AssistantMessage.ToolCall toolCall) {
         return String.format("\n\n[选择工具] %s\n\n", getDisplayName(toolCall.name()));
     }
 
     public String formatToolResponse(ToolResponseMessage.ToolResponse toolResponse, String arguments) {
+        if (!isDisplayableTool(toolResponse.name())) {
+            log.debug("忽略内部工具展示，toolName={}, toolResponseId={}", toolResponse.name(), toolResponse.id());
+            return "";
+        }
         JSONObject args;
         try {
             args = JSONUtil.parseObj(StrUtil.blankToDefault(arguments, "{}"));
         } catch (Exception e) {
             log.warn("工具参数解析失败，toolName={}, toolResponseId={}", toolResponse.name(), toolResponse.id(), e);
-            return String.format("\n\n[工具调用] %s\n%s\n\n", getDisplayName(toolResponse.name()), toolResponse.responseData());
+            return "";
         }
         VueProjectTool tool = toolMap.get(toolResponse.name());
-        if (tool == null) {
-            return String.format("\n\n[工具调用] %s\n%s\n\n", getDisplayName(toolResponse.name()), toolResponse.responseData());
-        }
         return "\n\n" + tool.formatToolResponse(toolResponse, args) + "\n\n";
     }
 
