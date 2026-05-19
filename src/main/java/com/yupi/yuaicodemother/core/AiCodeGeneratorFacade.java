@@ -7,7 +7,6 @@ import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
-import java.io.File;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -25,13 +24,6 @@ public class AiCodeGeneratorFacade {
         for (CodeGenerationStrategy strategy : strategies) {
             strategyMap.put(strategy.getCodeGenType(), strategy);
         }
-    }
-
-    /**
-     * 统一入口：根据类型生成并保存代码。
-     */
-    public File generateAndSaveCode(String userMessage, CodeGenTypeEnum codeGenTypeEnum, Long appId) {
-        return getStrategy(codeGenTypeEnum).generateAndSaveCode(userMessage, appId);
     }
 
     /**

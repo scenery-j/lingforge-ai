@@ -19,6 +19,9 @@ import java.io.File;
 
 /**
  * HTML / 多文件文本类代码生成策略模板。
+ * 都是让 agent 直接以字符串的方式返回所有的文件信息然后在解析字符串里面的文件
+ *
+ *  //
  */
 @Slf4j
 public abstract class AbstractTextCodeGenerationStrategy implements CodeGenerationStrategy {

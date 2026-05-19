@@ -15,8 +15,10 @@ import com.yupi.yuaicodemother.exception.BusinessException;
 import com.yupi.yuaicodemother.exception.ErrorCode;
 import com.yupi.yuaicodemother.exception.ThrowUtils;
 import com.yupi.yuaicodemother.model.dto.app.*;
+import com.yupi.yuaicodemother.model.entity.App;
 import com.yupi.yuaicodemother.model.entity.User;
 import com.yupi.yuaicodemother.model.vo.AppVO;
+import com.yupi.yuaicodemother.service.AppService;
 import com.yupi.yuaicodemother.service.ProjectDownloadService;
 import com.yupi.yuaicodemother.service.UserService;
 import jakarta.annotation.Resource;
@@ -25,8 +27,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
 import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.web.bind.annotation.*;
-import com.yupi.yuaicodemother.model.entity.App;
-import com.yupi.yuaicodemother.service.AppService;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
@@ -79,6 +79,7 @@ public class AppController {
                             .data(jsonData)
                             .build();
                 })
+                // 当前 Flux 完全结束（发出 onComplete 信号）之后，才订阅并发射后面 Mono 中的元素，确保在流结束之后发送 done 事件， 如果使用 doOnComplete 流完成时执行回调，但不能向流中发射新元素
                 .concatWith(Mono.just(
                         // done 事件用于通知前端流式生成结束，不能用普通数据 chunk 替代。
                         ServerSentEvent.<String>builder()
