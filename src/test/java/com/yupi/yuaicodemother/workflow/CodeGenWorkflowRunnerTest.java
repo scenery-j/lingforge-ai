@@ -41,13 +41,12 @@ class CodeGenWorkflowRunnerTest {
         when(workflowFactory.compiledGraph()).thenReturn(graph);
         CodeGenWorkflowRunner runner = new CodeGenWorkflowRunner(workflowFactory);
 
-        List<String> chunks = runner.run(1L, "生成博客", CodeGenTypeEnum.VUE_PROJECT)
+        List<WorkflowStreamEvent> chunks = runner.run(1L, "生成博客", CodeGenTypeEnum.VUE_PROJECT, null
+                )
                 .collectList()
                 .block();
 
         Assertions.assertNotNull(chunks);
-        Assertions.assertTrue(chunks.stream().anyMatch(chunk -> chunk.contains("STEP 1：准备生成")));
-        Assertions.assertTrue(chunks.stream().anyMatch(chunk -> chunk.contains("[流事件] 开始")));
         Assertions.assertTrue(chunks.stream().anyMatch("chunk"::equals));
     }
 

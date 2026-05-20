@@ -4,6 +4,7 @@ import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.agent.ReactAgent;
 import com.alibaba.cloud.ai.graph.exception.GraphRunnerException;
 import com.yupi.yuaicodemother.ai.tools.ToolContextUtils;
+import com.yupi.yuaicodemother.ai.tools.ToolExecutionModeRegistry;
 import com.yupi.yuaicodemother.core.generator.adapter.VueAgentStreamAdapter;
 import com.yupi.yuaicodemother.exception.BusinessException;
 import com.yupi.yuaicodemother.exception.ErrorCode;
@@ -25,11 +26,14 @@ public class VueProjectCodeGenerationStrategy implements CodeGenerationStrategy 
 
     private final ReactAgent vueProjectAgent;
     private final VueAgentStreamAdapter vueAgentStreamAdapter;
+    private final ToolExecutionModeRegistry toolExecutionModeRegistry;
 
     public VueProjectCodeGenerationStrategy(@Qualifier("vueProjectAgent") ReactAgent vueProjectAgent,
-                                            VueAgentStreamAdapter vueAgentStreamAdapter) {
+                                            VueAgentStreamAdapter vueAgentStreamAdapter,
+                                            ToolExecutionModeRegistry toolExecutionModeRegistry) {
         this.vueProjectAgent = vueProjectAgent;
         this.vueAgentStreamAdapter = vueAgentStreamAdapter;
+        this.toolExecutionModeRegistry = toolExecutionModeRegistry;
     }
 
     @Override
@@ -49,28 +53,39 @@ public class VueProjectCodeGenerationStrategy implements CodeGenerationStrategy 
                 .filter(cn.hutool.core.util.StrUtil::isNotBlank);
     }
 
-    public Flux<com.yupi.yuaicodemother.workflow.WorkflowStreamEvent> generateAndSaveCodeEvents(String userMessage, Long appId) {
-        log.info("开始流式生成 Vue 工程，appId={}, promptLength={}", appId, userMessage == null ? 0 : userMessage.length());
+    public Flux<com.yupi.yuaicodemother.workflow.WorkflowStreamEvent> generateAndSaveCodeEvents(String userMessage,
+                                                                                                 Long appId,
+                                                                                                 boolean incrementalMode) {
+        log.info("开始流式生成 Vue 工程，appId={}, promptLength={}, incrementalMode={}",
+                appId, userMessage == null ? 0 : userMessage.length(), incrementalMode);
         try {
-            return vueProjectAgent.stream(userMessage, buildConfig(appId))
+            toolExecutionModeRegistry.setIncrementalMode(appId, incrementalMode);
+            return vueProjectAgent.stream(userMessage, buildConfig(appId, incrementalMode))
                     .doOnSubscribe(subscription -> log.debug("Vue ReactAgent 流已订阅，appId={}", appId))
                     .doOnComplete(() -> log.info("Vue ReactAgent 流结束，appId={}", appId))
                     .doOnError(error -> log.warn("Vue ReactAgent 流失败，appId={}, error={}", appId, simplifyAiError(error), error))
                     .onErrorMap(error -> new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + simplifyAiError(error)))
-                    .transform(nodeOutputs -> vueAgentStreamAdapter.adaptEvents(nodeOutputs, appId, CodeGenTypeEnum.VUE_PROJECT.getValue()));
+                    .transform(nodeOutputs -> vueAgentStreamAdapter.adaptEvents(nodeOutputs, appId, CodeGenTypeEnum.VUE_PROJECT.getValue()))
+                    .doFinally(signalType -> toolExecutionModeRegistry.clear(appId));
         } catch (GraphRunnerException e) {
+            toolExecutionModeRegistry.clear(appId);
             log.warn("启动 Vue ReactAgent 流失败，appId={}, error={}", appId, simplifyAiError(e), e);
             return Flux.error(new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + simplifyAiError(e)));
         }
     }
 
-    private RunnableConfig buildConfig(Long appId) {
+    public Flux<com.yupi.yuaicodemother.workflow.WorkflowStreamEvent> generateAndSaveCodeEvents(String userMessage, Long appId) {
+        return generateAndSaveCodeEvents(userMessage, appId, false);
+    }
+
+    private RunnableConfig buildConfig(Long appId, boolean incrementalMode) {
         if (appId == null || appId <= 0) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "应用 ID 错误");
         }
         return RunnableConfig.builder()
                 .threadId("app:" + appId + ":" + CodeGenTypeEnum.VUE_PROJECT.getValue())
                 .addMetadata(ToolContextUtils.APP_ID_KEY, appId)
+                .addMetadata(ToolContextUtils.INCREMENTAL_MODE_KEY, incrementalMode)
                 .build();
     }
 

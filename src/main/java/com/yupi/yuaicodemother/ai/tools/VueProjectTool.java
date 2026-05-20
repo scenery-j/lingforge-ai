@@ -31,18 +31,6 @@ public interface VueProjectTool {
         return String.format("[工具调用] %s %s", displayName(), path);
     }
 
-    default String abbreviateForDisplay(String content) {
-        int maxDisplayContentLength = 1200;
-        if (content == null) {
-            return "";
-        }
-        if (content.length() <= maxDisplayContentLength) {
-            return content;
-        }
-        return content.substring(0, maxDisplayContentLength)
-                + "\n\n...（内容较长，已省略展示；文件已完整写入磁盘）";
-    }
-
     default String blankToRootDir(String path) {
         return StrUtil.blankToDefault(path, "根目录");
     }

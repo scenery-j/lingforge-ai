@@ -21,6 +21,7 @@ import com.yupi.yuaicodemother.model.vo.AppVO;
 import com.yupi.yuaicodemother.service.AppService;
 import com.yupi.yuaicodemother.service.ProjectDownloadService;
 import com.yupi.yuaicodemother.service.UserService;
+import com.yupi.yuaicodemother.workflow.ClientWorkflowEventMapper;
 import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
@@ -61,6 +62,9 @@ public class AppController {
     @Resource
     private ProjectDownloadService projectDownloadService;
 
+    @Resource
+    private ClientWorkflowEventMapper clientWorkflowEventMapper;
+
     @GetMapping(value = "/chat/gen/code", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> chatToGenCode(@RequestParam Long appId,
                                                        @RequestParam String message,
@@ -73,13 +77,10 @@ public class AppController {
             User loginUser = userService.getLoginUser(request);
             // 调用服务生成代码（SSE 流式返回）
             return appService.chatToGenCode(appId, message, loginUser);
-        }).onErrorResume(error -> Flux.just(WorkflowStreamEvent.error(appId, "unknown", formatSseErrorMessage(error))));
+        }).onErrorResume(error -> Flux.just(toClientErrorEvent(appId, error)));
         return eventFlux
                 .map(this::toServerSentEvent)
-                .concatWith(Mono.just(ServerSentEvent.<String>builder()
-                        .event("done")
-                        .data("")
-                        .build()));
+                .concatWith(Mono.just(toServerSentEvent(clientWorkflowEventMapper.done(appId, null))));
     }
 
     /**
@@ -99,26 +100,33 @@ public class AppController {
             User loginUser = userService.getLoginUser(request);
             return appService.chat(appId, message, loginUser);
         }).onErrorResume(error -> Flux.just(
-                WorkflowStreamEvent.error(appId, "unknown", formatSseErrorMessage(error))));
+                toClientErrorEvent(appId, error)));
         return eventFlux
                 .map(this::toServerSentEvent)
-                .concatWith(Mono.just(ServerSentEvent.<String>builder()
-                        .event("done")
-                        .data("")
-                        .build()));
+                .concatWith(Mono.just(toServerSentEvent(clientWorkflowEventMapper.done(appId, null))));
     }
 
     private ServerSentEvent<String> toServerSentEvent(WorkflowStreamEvent event) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("d", event.displayText());
-        data.put("node", event.node());
-        data.put("stepNo", event.stepNo());
-        data.put("payload", event.payload());
         data.put("eventType", event.eventType());
+        if (event.stepNo() != null) {
+            data.put("stepNo", event.stepNo());
+        }
+        if (event.payload() != null && !event.payload().isEmpty()) {
+            data.put("payload", event.payload());
+        }
         return ServerSentEvent.<String>builder()
                 .event(StrUtil.blankToDefault(event.eventType(), "message"))
                 .data(JSONUtil.toJsonStr(data))
                 .build();
+    }
+
+    private WorkflowStreamEvent toClientErrorEvent(Long appId, Throwable error) {
+        return clientWorkflowEventMapper.toClientEvent(
+                WorkflowStreamEvent.error(appId, "unknown", formatSseErrorMessage(error)),
+                false
+        );
     }
 
     private String formatSseErrorMessage(Throwable error) {

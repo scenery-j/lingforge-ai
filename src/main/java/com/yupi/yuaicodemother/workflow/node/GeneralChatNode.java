@@ -88,6 +88,7 @@ public class GeneralChatNode implements NodeAction {
         return Map.of(
                 CodeGenWorkflowState.CURRENT_STEP, "AI 回复",
                 CodeGenWorkflowState.CURRENT_STEP_NO, nextStepNo,
+                // 框架会自动订阅 Flux 的值，如果存在多个 Flux 的值也只会订阅第一个
                 CodeGenWorkflowState.GENERATION_STREAM, generationStream
         );
     }

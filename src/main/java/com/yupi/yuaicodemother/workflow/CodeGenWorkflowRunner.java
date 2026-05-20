@@ -70,7 +70,12 @@ public class CodeGenWorkflowRunner {
         }
         outputState.nodeCount++;
         String currentStep = output.state().value(CodeGenWorkflowState.CURRENT_STEP, "");
-        log.info("Graph 节点完成，node={}, step={}", output.node(), currentStep);
+        String nodeStepKey = output.node() + ":" + currentStep;
+        if (outputState.seenNodeStepLogs.add(nodeStepKey)) {
+            log.info("Graph 节点完成，node={}, step={}", output.node(), currentStep);
+        } else {
+            log.debug("忽略重复节点完成日志，node={}, step={}", output.node(), currentStep);
+        }
         return Flux.concat(
                 toStreamingEvent(output, outputState, appId, codeGenType),
                 toStateEvents(output, outputState, appId, codeGenType)
@@ -88,18 +93,36 @@ public class CodeGenWorkflowRunner {
                 return Flux.just(event.withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
             }
             if (originData instanceof String text) {
-                outputState.addEventKind("stream_text");
-                return Flux.just(WorkflowStreamEvent.text(output.node(), text)
-                        .withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
+                return toTextEvent(text, output, outputState, appId, codeGenType);
             }
             String chunk = streamingOutput.chunk();
-            if (StrUtil.isNotBlank(chunk)) {
-                outputState.addEventKind("stream_text");
-                return Flux.just(WorkflowStreamEvent.text(output.node(), chunk)
-                        .withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
-            }
+            return toTextEvent(chunk, output, outputState, appId, codeGenType);
         }
         return Flux.empty();
+    }
+
+    private Flux<WorkflowStreamEvent> toTextEvent(String text,
+                                                  NodeOutput output,
+                                                  WorkflowOutputState outputState,
+                                                  Long appId,
+                                                  CodeGenTypeEnum codeGenType) {
+        if (StrUtil.isBlank(text) || isPunctuationOnly(text)) {
+            return Flux.empty();
+        }
+        outputState.addEventKind("stream_text");
+        return Flux.just(WorkflowStreamEvent.text(output.node(), text)
+                .withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
+    }
+
+    private boolean isPunctuationOnly(String text) {
+        String trimmed = StrUtil.trim(text);
+        if (StrUtil.isBlank(trimmed)) {
+            return true;
+        }
+        return trimmed.length() <= 2
+                && trimmed.codePoints().allMatch(codePoint ->
+                !Character.isLetterOrDigit(codePoint)
+                        && !Character.isIdeographic(codePoint));
     }
 
     private Flux<WorkflowStreamEvent> toStateEvents(NodeOutput output,
@@ -136,6 +159,7 @@ public class CodeGenWorkflowRunner {
 
     private static class WorkflowOutputState {
         final Set<String> seenEvents = new HashSet<>();
+        final Set<String> seenNodeStepLogs = new HashSet<>();
         int nodeCount;
         int eventCount;
         final Map<String, Integer> eventKindCounts = new HashMap<>();

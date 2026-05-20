@@ -40,7 +40,6 @@ public class IntentRouterNode implements NodeAction {
         Long appId = CodeGenWorkflowState.appId(state);
         String originalPrompt = CodeGenWorkflowState.originalPrompt(state);
         String projectSummary = CodeGenWorkflowState.projectSummary(state);
-
         String intent = route(originalPrompt, projectSummary, CodeGenWorkflowState.messages(state));
         log.info("意图路由完成，appId={}, intent={}", appId, intent);
 

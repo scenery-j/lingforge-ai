@@ -25,9 +25,8 @@ spring:
       chat: openai
       embedding: none
     openai:
-      # Spring AI OpenAI 自动配置要求 api-key 非空；本地未配置真实 Key 时使用非敏感占位值保证服务可启动。
-      # 真实 AI 调用仍需通过 AI_DEEPSEEK_API_KEY 或 DEEPSEEK_API_KEY 注入有效 DeepSeek Key。
-      api-key: ${AI_DEEPSEEK_API_KEY:${DEEPSEEK_API_KEY:local-placeholder-key}}
+      # Spring AI OpenAI 自动配置要求 api-key 非空；未显式注入环境变量时回退到本地开发 key。
+      api-key: ${AI_DEEPSEEK_API_KEY:${DEEPSEEK_API_KEY:sk-a53b310618714555a05dc167ec552057}}
       base-url: ${AI_DEEPSEEK_BASE_URL:https://api.deepseek.com}
       chat:
         completions-path: /v1/chat/completions
@@ -42,6 +41,9 @@ server:
     session:
       cookie:
         max-age: 2592000
+logging:
+  level:
+    com.alibaba.cloud.ai.graph.executor.NodeExecutor: warn
 # springdoc-openapi
 springdoc:
   group-configs:

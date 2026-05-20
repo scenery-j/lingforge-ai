@@ -43,9 +43,16 @@ public class AiCodeGeneratorFacade {
     public Flux<WorkflowStreamEvent> generateAndSaveCodeEventStream(String userMessage,
                                                                     CodeGenTypeEnum codeGenTypeEnum,
                                                                     Long appId) {
+        return generateAndSaveCodeEventStream(userMessage, codeGenTypeEnum, appId, false);
+    }
+
+    public Flux<WorkflowStreamEvent> generateAndSaveCodeEventStream(String userMessage,
+                                                                    CodeGenTypeEnum codeGenTypeEnum,
+                                                                    Long appId,
+                                                                    boolean incrementalMode) {
         CodeGenerationStrategy strategy = getStrategy(codeGenTypeEnum);
         if (strategy instanceof VueProjectCodeGenerationStrategy vueStrategy) {
-            return vueStrategy.generateAndSaveCodeEvents(userMessage, appId);
+            return vueStrategy.generateAndSaveCodeEvents(userMessage, appId, incrementalMode);
         }
         return strategy.generateAndSaveCodeStream(userMessage, appId)
                 .map(chunk -> WorkflowStreamEvent.text("react_agent_generate", chunk)

@@ -326,7 +326,6 @@ interface ChatMessage {
   reportItems?: GenerationReportItem[]
   loading?: boolean
   createTime?: string
-  compactReport?: boolean
 }
 
 type GenerationReportItem =
@@ -342,11 +341,16 @@ type GenerationReportInput =
   | { type: 'text'; text: string }
 
 interface WorkflowEventPayload {
-  eventType?: string
-  node?: string
-  stepNo?: number
+  eventType?: 'message_delta' | 'step' | 'file_changed' | 'done' | 'error'
   d?: string
-  payload?: Record<string, any>
+  stepNo?: number
+  payload?: {
+    title?: string
+    stepNo?: number
+    action?: 'write' | 'modify' | 'delete'
+    path?: string
+    message?: string
+  }
 }
 
 interface CodeFileNode {
@@ -357,24 +361,6 @@ interface CodeFileNode {
   language?: string
   size?: number
   children?: CodeFileNode[]
-}
-
-interface ToolArguments {
-  relativeFilePath?: string
-  relativeDirPath?: string
-  content?: string
-  oldContent?: string
-  newContent?: string
-}
-
-interface ToolPayload {
-  phase?: string
-  id?: string
-  name?: string
-  arguments?: unknown
-  result?: string
-  delta?: string
-  preview?: string
 }
 
 const messages = ref<ChatMessage[]>([])
@@ -402,11 +388,8 @@ const selectedFileLanguage = ref('text')
 const selectedFileName = ref('')
 const loadingCodeTree = ref(false)
 const loadingCodeContent = ref(false)
-const hasShownGeneratingHint = ref(false)
 const hasLoadedInitialHistory = ref(false)
 let reportSequence = 0
-const streamingToolBuffers = new Map<string, string>()
-const fileSummaryCache = new Map<string, string>()
 
 const visualEditor = new VisualEditor({
   onElementSelected: (elementInfo: ElementInfo) => {
@@ -456,10 +439,7 @@ const resetPageState = () => {
   selectedFileLanguage.value = 'text'
   selectedFileName.value = ''
   codeTree.value = []
-  hasShownGeneratingHint.value = false
   hasLoadedInitialHistory.value = false
-  streamingToolBuffers.clear()
-  fileSummaryCache.clear()
   visualEditor.clearSelection()
 }
 
@@ -596,7 +576,6 @@ const sendMessage = async () => {
     }
   }
   const aiMessageIndex = addMessage('ai', '', true)
-  messages.value[aiMessageIndex].compactReport = true
   await nextTick()
   scrollToBottom()
   isGenerating.value = true
@@ -625,8 +604,6 @@ const appendReportItem = (index: number, item: GenerationReportInput) => {
   messageItem.loading = false
 }
 
-const shouldUseCompactReport = (index: number) => messages.value[index]?.compactReport === true
-
 const ensureReportIntro = (index: number) => {
   const messageItem = messages.value[index]
   if (!messageItem || messageItem.reportItems?.some((item) => item.type === 'intro')) return
@@ -644,9 +621,9 @@ const normalizeStepTitle = (content: string) => {
 }
 
 const appendStepFromEvent = (index: number, payload: WorkflowEventPayload) => {
-  const stepNo = payload.stepNo
+  const stepNo = payload.stepNo || payload.payload?.stepNo
   if (!stepNo) return
-  const title = normalizeStepTitle(payload.d || '')
+  const title = normalizeStepTitle(payload.payload?.title || payload.d || '')
   const messageItem = messages.value[index]
   if (messageItem?.reportItems?.some((item) => item.type === 'step' && item.stepNo === stepNo && item.title === title)) {
     return
@@ -656,22 +633,6 @@ const appendStepFromEvent = (index: number, payload: WorkflowEventPayload) => {
     stepNo,
     title: title || '处理项目任务',
   })
-}
-
-const parseToolArguments = (rawArguments: unknown): ToolArguments => {
-  if (!rawArguments) return {}
-  if (typeof rawArguments === 'object') return rawArguments as ToolArguments
-  if (typeof rawArguments !== 'string') return {}
-  try {
-    return JSON.parse(rawArguments) as ToolArguments
-  } catch (error) {
-    console.warn('工具参数解析失败：', error)
-    return {}
-  }
-}
-
-const getToolPayload = (payload: WorkflowEventPayload): ToolPayload => {
-  return (payload.payload || {}) as ToolPayload
 }
 
 const getLanguageByPath = (path: string) => {
@@ -713,182 +674,47 @@ const ensureFileInTree = (path: string) => {
   })
 }
 
-const showStreamingFile = (path: string, content: string) => {
-  ensureFileInTree(path)
-  selectedFilePath.value = path
-  selectedFileContent.value = content
-  selectedFileLanguage.value = getLanguageByPath(path)
-  selectedFileName.value = path.split('/').pop() || path
-  activeWorkspaceTab.value = 'code'
-}
-
-const inferFilePurpose = (path: string, content: string, action: 'create' | 'update') => {
-  const cacheKey = `${action}:${path}:${content.length}`
-  const cached = fileSummaryCache.get(cacheKey)
-  if (cached) {
-    return cached
-  }
-  const lowerPath = path.toLowerCase()
-  const fileName = path.split('/').pop() || path
-  let purpose = action === 'create' ? `创建了 ${fileName}` : `更新了 ${fileName}`
-
-  if (lowerPath.includes('/components/')) {
-    purpose = `${action === 'create' ? '创建了' : '更新了'}组件 ${fileName.replace(/\.[^.]+$/, '')}`
-  } else if (lowerPath.includes('/pages/') || lowerPath.includes('/views/')) {
-    purpose = `${action === 'create' ? '创建了' : '更新了'}页面 ${fileName.replace(/\.[^.]+$/, '')}`
-  } else if (lowerPath.includes('/hooks/') || lowerPath.includes('/composables/')) {
-    purpose = `${action === 'create' ? '创建了' : '更新了'}自定义钩子 ${fileName.replace(/\.[^.]+$/, '')}`
-  } else if (lowerPath.includes('/router/')) {
-    purpose = `${action === 'create' ? '创建了' : '更新了'}路由配置 ${fileName}`
-  } else if (lowerPath.includes('/store') || lowerPath.includes('/stores/')) {
-    purpose = `${action === 'create' ? '创建了' : '更新了'}状态管理模块 ${fileName}`
-  } else if (lowerPath.endsWith('.css') || lowerPath.endsWith('.scss') || lowerPath.endsWith('.less')) {
-    purpose = `${action === 'create' ? '创建了' : '更新了'}样式文件 ${fileName}`
-  } else if (lowerPath.endsWith('.json')) {
-    purpose = `${action === 'create' ? '创建了' : '更新了'}配置文件 ${fileName}`
-  } else if (lowerPath.endsWith('index.html')) {
-    purpose = `${action === 'create' ? '创建了' : '更新了'}应用入口页面 ${fileName}`
-  }
-
-  if (/defineProps|props\s*=/.test(content) && /template/i.test(content)) {
-    purpose += '，用于承接页面局部展示与交互'
-  } else if (/fetch|axios|async function|await /.test(content)) {
-    purpose += '，包含异步数据获取逻辑'
-  } else if (/mock|demo|sample|const .*data\s*=|\[\s*{/.test(content)) {
-    purpose += '，包含演示数据或本地数据结构'
-  } else if (/router|createRouter|routes\s*=/.test(content)) {
-    purpose += '，负责页面导航与路由组织'
-  } else if (/export default|defineComponent|<template>/.test(content)) {
-    purpose += '，负责当前模块的核心界面结构'
-  }
-
-  fileSummaryCache.set(cacheKey, purpose)
-  return purpose
-}
-
-const applyStreamingToolContent = (toolId: string, path: string, fullArguments: ToolArguments, delta?: string) => {
-  const nextContent = fullArguments.content ?? fullArguments.newContent
-  if (typeof nextContent === 'string' && nextContent.length > 0) {
-    streamingToolBuffers.set(toolId, nextContent)
-    showStreamingFile(path, nextContent)
-    return
-  }
-  if (delta) {
-    const merged = `${streamingToolBuffers.get(toolId) || ''}${delta}`
-    streamingToolBuffers.set(toolId, merged)
-    showStreamingFile(path, merged)
-  }
-}
-
-const handleFileOperationEvent = async (payload: WorkflowEventPayload, aiMessageIndex: number) => {
-  const toolPayload = getToolPayload(payload)
-  const args = parseToolArguments(toolPayload.arguments)
-  const path = args.relativeFilePath
+const handleFileChangedEvent = async (payload: WorkflowEventPayload, aiMessageIndex: number) => {
+  const path = payload.payload?.path || payload.d
   if (!path) return
-  const toolId = toolPayload.id || path
-  if (toolPayload.phase === 'request') {
-    if (shouldUseCompactReport(aiMessageIndex)) {
-      return
-    }
-    ensureReportIntro(aiMessageIndex)
-    const fileName = path.split('/').pop() || path
+  ensureFileInTree(path)
+  const fileName = path.split('/').pop() || path
+  const messageItem = messages.value[aiMessageIndex]
+  if (!messageItem?.reportItems?.some((item) => item.type === 'file' && item.path === path)) {
     appendReportItem(aiMessageIndex, {
       type: 'file',
       fileName,
       path,
     })
-    appendReportItem(aiMessageIndex, {
-      type: 'text',
-      text: `正在${toolPayload.name === 'modifyFile' ? '更新' : '创建'} ${fileName}...`,
-    })
-    const draftContent = args.content ?? args.newContent
-    if (typeof draftContent === 'string') {
-      streamingToolBuffers.set(toolId, draftContent)
-      showStreamingFile(path, draftContent)
-    }
-    return
   }
-  if (toolPayload.phase === 'request_chunk') {
-    applyStreamingToolContent(toolId, path, args, toolPayload.delta)
-    return
-  }
-  if (toolPayload.phase === 'executed') {
-    const finalContent = args.content ?? args.newContent
-    if (typeof finalContent === 'string') {
-      streamingToolBuffers.set(toolId, finalContent)
-      showStreamingFile(path, finalContent)
-    }
-    const fileName = path.split('/').pop() || path
-    const messageItem = messages.value[aiMessageIndex]
-    if (!messageItem?.reportItems?.some((item) => item.type === 'file' && item.path === path)) {
-      appendReportItem(aiMessageIndex, {
-        type: 'file',
-        fileName,
-        path,
-      })
-    }
-    if (!shouldUseCompactReport(aiMessageIndex)) {
-      appendReportItem(aiMessageIndex, {
-        type: 'text',
-        text: inferFilePurpose(
-          path,
-          typeof finalContent === 'string' ? finalContent : streamingToolBuffers.get(toolId) || '',
-          toolPayload.name === 'modifyFile' ? 'update' : 'create',
-        ),
-      })
-    }
-    await reloadCodeTree(false)
-  }
+  await reloadCodeTree(false)
 }
 
 const handleWorkflowEvent = async (eventName: string, payload: WorkflowEventPayload, aiMessageIndex: number) => {
   const content = payload.d || ''
-  if (eventName === 'stream_text') {
-    if (payload.node === 'general_chat') {
-      appendAiContent(aiMessageIndex, content)
-      scrollToBottom()
-      return
-    }
-    ensureReportIntro(aiMessageIndex)
-    hasShownGeneratingHint.value = true
+  if (eventName === 'message_delta') {
+    appendAiContent(aiMessageIndex, content)
+    scrollToBottom()
     return
-  } else if (eventName === 'file_operation') {
+  } else if (eventName === 'file_changed') {
     activeWorkspaceTab.value = 'code'
-    await handleFileOperationEvent(payload, aiMessageIndex)
-  } else if (eventName === 'chat_step') {
+    await handleFileChangedEvent(payload, aiMessageIndex)
+  } else if (eventName === 'step') {
     activeWorkspaceTab.value = 'code'
-    if (shouldUseCompactReport(aiMessageIndex)) {
-      return
-    }
     ensureReportIntro(aiMessageIndex)
     appendStepFromEvent(aiMessageIndex, payload)
-  } else if (eventName === 'build_status') {
-    activeWorkspaceTab.value = 'code'
-    if (shouldUseCompactReport(aiMessageIndex)) {
-      return
-    }
-    appendReportItem(aiMessageIndex, {
-      type: 'text',
-      text: content.replace(/\s+/g, ' ').trim() || '项目构建处理中。',
-    })
-  } else if (eventName === 'app_error') {
+  } else if (eventName === 'error') {
     appendReportItem(aiMessageIndex, {
       type: 'text',
       text: content.replace(/\s+/g, ' ').trim() || '生成过程中出现错误。',
     })
-  } else if (eventName === 'generation_done') {
-    if (shouldUseCompactReport(aiMessageIndex)) {
-      const messageItem = messages.value[aiMessageIndex]
-      if (messageItem && !messageItem.reportItems?.length) {
-        appendAiContent(aiMessageIndex, '本次没有检测到文件修改。')
-      }
-      return
+  } else if (eventName === 'done') {
+    const messageItem = messages.value[aiMessageIndex]
+    if (messageItem && !messageItem.content && !messageItem.reportItems?.length) {
+      appendAiContent(aiMessageIndex, '本次没有检测到文件修改。')
     }
-    appendReportItem(aiMessageIndex, {
-      type: 'text',
-      text: '我已经完成当前应用的生成流程，核心文件已写入项目。',
-    })
   } else {
+    if (!content.trim()) return
     appendReportItem(aiMessageIndex, {
       type: 'text',
       text: content.replace(/\s+/g, ' ').trim(),
@@ -905,47 +731,7 @@ const generateCode = async (userMessage: string, aiMessageIndex: number) => {
     const params = new URLSearchParams({ appId: appId.value || '', message: userMessage })
     const url = `${baseURL}/app/chat?${params}`
     eventSource = new EventSource(url, { withCredentials: true })
-    eventSource.addEventListener('message', async (event) => {
-      if (streamCompleted) return
-      try {
-        const payload = JSON.parse(event.data) as WorkflowEventPayload
-        await handleWorkflowEvent(payload.eventType || 'stream_text', payload, aiMessageIndex)
-      } catch (error) {
-        console.error('解析消息失败:', error)
-        handleError(error, aiMessageIndex)
-      }
-    })
-    eventSource.addEventListener('stream_text', async (event) => {
-      if (streamCompleted) return
-      const payload = JSON.parse(event.data) as WorkflowEventPayload
-      await handleWorkflowEvent('stream_text', payload, aiMessageIndex)
-    })
-    eventSource.addEventListener('chat_step', async (event) => {
-      if (streamCompleted) return
-      const payload = JSON.parse(event.data) as WorkflowEventPayload
-      await handleWorkflowEvent('chat_step', payload, aiMessageIndex)
-    })
-    eventSource.addEventListener('file_operation', async (event) => {
-      if (streamCompleted) return
-      const payload = JSON.parse(event.data) as WorkflowEventPayload
-      await handleWorkflowEvent('file_operation', payload, aiMessageIndex)
-    })
-    eventSource.addEventListener('build_status', async (event) => {
-      if (streamCompleted) return
-      const payload = JSON.parse(event.data) as WorkflowEventPayload
-      await handleWorkflowEvent('build_status', payload, aiMessageIndex)
-    })
-    eventSource.addEventListener('app_error', async (event) => {
-      if (streamCompleted) return
-      const payload = JSON.parse(event.data) as WorkflowEventPayload
-      await handleWorkflowEvent('app_error', payload, aiMessageIndex)
-    })
-    eventSource.addEventListener('generation_done', async (event) => {
-      if (streamCompleted) return
-      const payload = JSON.parse(event.data) as WorkflowEventPayload
-      await handleWorkflowEvent('generation_done', payload, aiMessageIndex)
-    })
-    eventSource.addEventListener('done', function () {
+    const completeStream = () => {
       if (streamCompleted) return
       streamCompleted = true
       isGenerating.value = false
@@ -956,6 +742,27 @@ const generateCode = async (userMessage: string, aiMessageIndex: number) => {
         await reloadCodeTree(false)
         activeWorkspaceTab.value = 'preview'
       }, 1000)
+    }
+    eventSource.addEventListener('message', async (event) => {
+      if (streamCompleted) return
+      try {
+        const payload = JSON.parse(event.data) as WorkflowEventPayload
+        await handleWorkflowEvent(payload.eventType || 'message_delta', payload, aiMessageIndex)
+      } catch (error) {
+        console.error('解析消息失败:', error)
+        handleError(error, aiMessageIndex)
+      }
+    })
+    const clientEvents = ['message_delta', 'step', 'file_changed', 'error', 'done'] as const
+    clientEvents.forEach((eventName) => {
+      eventSource?.addEventListener(eventName, async (event) => {
+        if (streamCompleted) return
+        const payload = event.data ? (JSON.parse(event.data) as WorkflowEventPayload) : { eventType: eventName }
+        await handleWorkflowEvent(eventName, payload, aiMessageIndex)
+        if (eventName === 'done') {
+          completeStream()
+        }
+      })
     })
     eventSource.onerror = function () {
       if (streamCompleted || !isGenerating.value) return

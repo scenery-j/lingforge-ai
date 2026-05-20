@@ -43,7 +43,9 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
         }
         String runId = CodeGenWorkflowState.runId(state);
         String userMessage = buildUserMessage(state);
-        log.info("工作流开始生成代码，runId={}, appId={}, codeGenType={}", runId, appId, codeGenType.getValue());
+        boolean incrementalMode = isIncrementalMode(state);
+        log.info("工作流开始生成代码，runId={}, appId={}, codeGenType={}, incrementalMode={}",
+                runId, appId, codeGenType.getValue(), incrementalMode);
         String generatedCodeDir = AppConstant.CODE_OUTPUT_ROOT_DIR + File.separator + codeGenType.getValue() + "_" + appId;
         WorkflowStreamEvent startEvent = WorkflowStreamEvent.step(
                 appId,
@@ -56,7 +58,7 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
         StringBuilder aiMessageBuilder = new StringBuilder();
         Flux<Object> generationStream = Flux.concat(
                         Flux.just(startEvent),
-                        aiCodeGeneratorFacade.generateAndSaveCodeEventStream(userMessage, codeGenType, appId)
+                        aiCodeGeneratorFacade.generateAndSaveCodeEventStream(userMessage, codeGenType, appId, incrementalMode)
                                 .doOnNext(event -> appendAiMessage(aiMessageBuilder, event))
                                 .cast(Object.class)
                 )
@@ -118,6 +120,7 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
         if (hasQualityIssue && qualityResult.getSuggestions() != null) {
             qualityResult.getSuggestions().forEach(s -> builder.append("- ").append(s).append("\n"));
         }
+        appendVisualEditConstraints(builder, CodeGenWorkflowState.originalPrompt(state));
 
         String result = builder.toString();
         if (StrUtil.isBlank(result)) {
@@ -158,6 +161,31 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
                 .append("\n\n请优先把本轮需求理解为对当前应用的增量修改；只有用户明确要求重做时，才整体重建。")
                 .append("\n如果用户要求回退、恢复或提到\"该修改\"，必须结合业务对话历史定位具体变更。");
         return builder.toString();
+    }
+
+    private boolean isIncrementalMode(OverAllState state) {
+        String originalPrompt = CodeGenWorkflowState.originalPrompt(state);
+        if (StrUtil.contains(originalPrompt, "选中元素信息")
+                || StrUtil.contains(originalPrompt, "修改")
+                || StrUtil.contains(originalPrompt, "改为")
+                || StrUtil.contains(originalPrompt, "改成")) {
+            return true;
+        }
+        return CodeGenWorkflowState.messages(state).stream()
+                .anyMatch(message -> message.getMessageType() == MessageType.ASSISTANT
+                        && StrUtil.contains(message.getText(), "本轮生成已完成"));
+    }
+
+    private void appendVisualEditConstraints(StringBuilder builder, String originalPrompt) {
+        if (!StrUtil.contains(originalPrompt, "选中元素信息")) {
+            return;
+        }
+        builder.append("\n\n## 可视化修改强约束\n")
+                .append("- 本轮是用户在预览页选中元素后的局部修改，只围绕该元素定位最小影响文件。\n")
+                .append("- 可以内部使用 readDir/readFile 查找页面和组件，但不要重写整个项目。\n")
+                .append("- 优先使用 modifyFile 修改已有组件或页面；只有确实缺少文件时才 writeFile 创建新文件。\n")
+                .append("- 禁止修改 package.json、vite.config.js、index.html、src/main.js、src/App.vue 等基础工程文件，除非用户明确要求重建工程。\n")
+                .append("- 不要改动与选中元素无关的布局、样式、功能或文案。\n");
     }
 
     private void appendAiMessage(StringBuilder builder, WorkflowStreamEvent event) {

@@ -48,9 +48,23 @@ public class ProjectFileOperator {
             ".log", ".tmp", ".cache", ".lock"
     );
 
+    private final ToolExecutionModeRegistry toolExecutionModeRegistry;
+
+    public ProjectFileOperator(ToolExecutionModeRegistry toolExecutionModeRegistry) {
+        this.toolExecutionModeRegistry = toolExecutionModeRegistry;
+    }
+
     public String writeFile(String relativeFilePath, String content, ToolContext toolContext) {
         try {
             Path path = resolve(toolContext, relativeFilePath);
+            Long appId = ToolContextUtils.getAppId(toolContext);
+            boolean incrementalMode = toolExecutionModeRegistry.isIncrementalMode(appId);
+            log.debug("准备写入文件，appId={}, path={}, incrementalMode={}, exists={}",
+                    appId, relativeFilePath, incrementalMode, Files.exists(path));
+            if (incrementalMode && Files.exists(path)) {
+                return "已跳过：增量修改模式不允许使用 writeFile 覆盖已存在文件，请先 readFile 后使用 modifyFile 局部修改 - "
+                        + relativeFilePath;
+            }
             Path parentDir = path.getParent();
             if (parentDir != null) {
                 Files.createDirectories(parentDir);

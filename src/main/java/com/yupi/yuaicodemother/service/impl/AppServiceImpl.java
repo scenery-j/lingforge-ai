@@ -29,6 +29,7 @@ import com.yupi.yuaicodemother.service.ChatHistoryService;
 import com.yupi.yuaicodemother.service.ScreenshotService;
 import com.yupi.yuaicodemother.service.UserService;
 import com.alibaba.cloud.ai.graph.store.StoreItem;
+import com.yupi.yuaicodemother.workflow.ClientWorkflowEventMapper;
 import com.yupi.yuaicodemother.workflow.CodeGenWorkflowRunner;
 import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import jakarta.annotation.Resource;
@@ -66,6 +67,9 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
 
     @Resource
     private CodeGenWorkflowRunner codeGenWorkflowRunner;
+
+    @Resource
+    private ClientWorkflowEventMapper clientWorkflowEventMapper;
 
     @Resource
     private ChatHistoryService chatHistoryService;
@@ -114,7 +118,8 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         chatHistoryService.addChatMessage(appId, message, ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
         // 6. 统一进入 Graph 工作流（意图路由在 Graph 内部完成）
         GenerationHistoryMarkdownBuilder historyBuilder = new GenerationHistoryMarkdownBuilder(app.getAppName(), message);
-        return codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum, appLongTermMemoryStore) // todo 需要替换为 RedisStore
+        boolean compactClientOutput = shouldUseCompactClientOutput(appId, message, codeGenTypeEnum);
+        return codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum, appLongTermMemoryStore)
                 .doOnNext(historyBuilder::append)
                 .doOnComplete(() -> chatHistoryService.addChatEvent(
                         appId, ChatHistoryMessageTypeEnum.AI.getValue(),
@@ -127,7 +132,28 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
                         "app_error",
                         historyBuilder.buildFailureMessage(error.getMessage()),
                         historyBuilder.buildFailureMessage(error.getMessage()),
-                        null, loginUser.getId()));
+                        null, loginUser.getId()))
+                .<WorkflowStreamEvent>handle((event, sink) -> {
+                    WorkflowStreamEvent clientEvent = clientWorkflowEventMapper.toClientEvent(event, compactClientOutput);
+                    if (clientEvent != null) {
+                        sink.next(clientEvent);
+                    }
+                })
+                .filter(event -> event != null
+                        && (StrUtil.isNotBlank(event.displayText()) || event.payload() != null));
+    }
+
+    private boolean shouldUseCompactClientOutput(Long appId, String message, CodeGenTypeEnum codeGenTypeEnum) {
+        if (codeGenTypeEnum != CodeGenTypeEnum.VUE_PROJECT) {
+            return false;
+        }
+        if (StrUtil.contains(message, "选中元素信息")) {
+            return true;
+        }
+        long historyCount = chatHistoryService.count(QueryWrapper.create()
+                .eq("appId", appId)
+                .eq("messageType", ChatHistoryMessageTypeEnum.AI.getValue()));
+        return historyCount > 0;
     }
 
     private static final class GenerationHistoryMarkdownBuilder {

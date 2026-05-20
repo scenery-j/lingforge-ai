@@ -12,7 +12,6 @@ import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.stereotype.Component;
 import reactor.core.publisher.Flux;
 
-import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -24,14 +23,11 @@ import java.util.Set;
  * Vue ReactAgent 输出适配器。
  *
  * <p>ReactAgent 的原始输出包含普通 AI 文本、工具请求、工具响应以及图执行节点状态。
- * 前端现有协议只消费文本 chunk，因此这里把框架事件转换成可展示文本，
- * 并保留工具调用的“选择工具/工具调用”展示格式。</p>
+ * 这里保留后端内部需要的工具执行结果，客户端出口会再映射为 file_changed。</p>
  */
 @Component
 @Slf4j
 public class VueAgentStreamAdapter {
-
-    private static final int STREAM_TOOL_ARGUMENT_PREVIEW_LIMIT = 240;
 
     private final ToolDisplayService toolDisplayService;
 
@@ -52,7 +48,8 @@ public class VueAgentStreamAdapter {
                 .filter(output -> !output.isSTART() && !output.isEND())
                 // 保证子流的顺序性， 和 flatMap 一样的都是 1:N 产生多个元素， 但是 concatMap 会保证顺序， 需要等一个元素转化完子流发送完毕之后，才会处理下一个元素转化， flatMap 是同时处理多个元素转换，转换之后的元素顺序是乱序的
                 .concatMap(output -> toStreamMessages(output, streamState, appId, codeGenType))
-                .filter(event -> event != null && StrUtil.isNotBlank(event.displayText()));
+                .filter(event -> event != null
+                        && (StrUtil.isNotBlank(event.displayText()) || event.payload() != null));
     }
 
     private Flux<WorkflowStreamEvent> toStreamMessages(NodeOutput output,
@@ -62,17 +59,6 @@ public class VueAgentStreamAdapter {
         Message streamingMessage = extractStreamingMessage(output);
         if (streamingMessage != null) {
             return toStreamMessage(streamingMessage, streamState, true, appId, codeGenType, output.node());
-        }
-        // 部分节点不会以 StreamingOutput 形式返回，而是把消息列表放在 state.messages 中。
-        Object messagesValue = output.state() == null ? null : output.state().data().get("messages");
-        if (messagesValue instanceof Message message) {
-            return toStreamMessage(message, streamState, false, appId, codeGenType, output.node());
-        }
-        if (messagesValue instanceof Collection<?> messages) {
-            return Flux.fromIterable(messages)
-                    .filter(Message.class::isInstance)
-                    .map(Message.class::cast)
-                    .concatMap(message -> toStreamMessage(message, streamState, false, appId, codeGenType, output.node()));
         }
         return Flux.empty();
     }
@@ -98,7 +84,8 @@ public class VueAgentStreamAdapter {
                 return Flux.fromIterable(toolCalls)
                         .filter(Objects::nonNull)
                         .filter(toolCall -> toolDisplayService.isDisplayableTool(toolCall.name()))
-                        .concatMap(toolCall -> toToolRequestEvents(toolCall, streamState, appId, codeGenType, node));
+                        .doOnNext(toolCall -> rememberToolRequest(toolCall, streamState))
+                        .thenMany(Flux.empty());
             }
             return toAssistantText(assistantMessage, streamState, streaming, node);
         }
@@ -134,99 +121,12 @@ public class VueAgentStreamAdapter {
         return Flux.empty();
     }
 
-    /**
-     * 拿到工具调用请求，然后决定打印选择工具信息
-     *
-     * @param toolCall
-     * @param streamState
-     * @return
-     */
-    private WorkflowStreamEvent toToolRequestEvent(AssistantMessage.ToolCall toolCall,
-                                                   VueProjectStreamState streamState,
-                                                   Long appId,
-                                                   String codeGenType,
-                                                   String node) {
-        log.debug("接收工具调用请求，toolId={}, toolName={}", toolCall.id(), toolCall.name());
-        return WorkflowStreamEvent.fileOperation(
-                appId,
-                codeGenType,
-                node,
-                toolDisplayService.formatToolRequest(toolCall),
-                Map.of(
-                        "phase", "request",
-                        "id", toolCall.id(),
-                        "name", toolCall.name(),
-                        "arguments", StrUtil.blankToDefault(toolCall.arguments(), "{}")
-                ),
-                false
-        );
-    }
-
-    private Flux<WorkflowStreamEvent> toToolRequestEvents(AssistantMessage.ToolCall toolCall,
-                                                          VueProjectStreamState streamState,
-                                                          Long appId,
-                                                          String codeGenType,
-                                                          String node) {
+    private void rememberToolRequest(AssistantMessage.ToolCall toolCall, VueProjectStreamState streamState) {
         String currentArguments = StrUtil.blankToDefault(toolCall.arguments(), "{}");
-        String previousArguments = streamState.toolArguments.put(toolCall.id(), currentArguments);
-        WorkflowStreamEvent requestEvent = null;
+        streamState.toolArguments.put(toolCall.id(), currentArguments);
         if (streamState.seenToolRequestIds.add(toolCall.id())) {
-            requestEvent = toToolRequestEvent(toolCall, streamState, appId, codeGenType, node);
+            log.debug("记录工具调用请求，toolId={}, toolName={}", toolCall.id(), toolCall.name());
         }
-        WorkflowStreamEvent chunkEvent = toToolArgumentChunkEvent(toolCall, previousArguments, currentArguments, appId, codeGenType, node);
-        if (requestEvent != null && chunkEvent != null) {
-            return Flux.just(requestEvent, chunkEvent);
-        }
-        if (requestEvent != null) {
-            return Flux.just(requestEvent);
-        }
-        if (chunkEvent != null) {
-            return Flux.just(chunkEvent);
-        }
-        return Flux.empty();
-    }
-
-    private WorkflowStreamEvent toToolArgumentChunkEvent(AssistantMessage.ToolCall toolCall,
-                                                         String previousArguments,
-                                                         String currentArguments,
-                                                         Long appId,
-                                                         String codeGenType,
-                                                         String node) {
-        if (StrUtil.isBlank(currentArguments)) {
-            return null;
-        }
-        String delta = resolveToolArgumentDelta(previousArguments, currentArguments);
-        if (StrUtil.isBlank(delta)) {
-            return null;
-        }
-        return WorkflowStreamEvent.fileOperation(
-                appId,
-                codeGenType,
-                node,
-                "",
-                Map.of(
-                        "phase", "request_chunk",
-                        "id", toolCall.id(),
-                        "name", toolCall.name(),
-                        "arguments", currentArguments,
-                        "delta", delta,
-                        "preview", StrUtil.maxLength(currentArguments, STREAM_TOOL_ARGUMENT_PREVIEW_LIMIT)
-                ),
-                false
-        );
-    }
-
-    private String resolveToolArgumentDelta(String previousArguments, String currentArguments) {
-        if (StrUtil.isBlank(previousArguments)) {
-            return currentArguments;
-        }
-        if (currentArguments.equals(previousArguments)) {
-            return "";
-        }
-        if (currentArguments.startsWith(previousArguments)) {
-            return currentArguments.substring(previousArguments.length());
-        }
-        return currentArguments;
     }
 
     /**

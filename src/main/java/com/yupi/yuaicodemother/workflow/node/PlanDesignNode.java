@@ -11,8 +11,6 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
-import reactor.core.publisher.Flux;
-
 import java.util.List;
 import java.util.Map;
 
@@ -53,8 +51,7 @@ public class PlanDesignNode implements NodeAction {
                 CodeGenWorkflowState.PLAN, plan,
                 CodeGenWorkflowState.CURRENT_STEP, "设计技术方案",
                 CodeGenWorkflowState.CURRENT_STEP_NO, nextStepNo,
-                CodeGenWorkflowState.WORKFLOW_EVENTS, List.of(stepEvent),
-                CodeGenWorkflowState.GENERATION_STREAM, Flux.just(stepEvent)
+                CodeGenWorkflowState.WORKFLOW_EVENTS, List.of(stepEvent)
         );
     }
 

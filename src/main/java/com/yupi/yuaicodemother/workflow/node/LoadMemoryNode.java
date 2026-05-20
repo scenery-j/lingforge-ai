@@ -6,6 +6,7 @@ import com.alibaba.cloud.ai.graph.action.NodeActionWithConfig;
 import com.alibaba.cloud.ai.graph.store.StoreItem;
 import com.yupi.yuaicodemother.workflow.CodeGenWorkflowState;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.messages.Message;
 
 import java.util.HashMap;
 import java.util.List;
@@ -28,22 +29,19 @@ public class LoadMemoryNode implements NodeActionWithConfig {
         if (appId == null) {
             return Map.of();
         }
-
         List<String> ns = List.of(NAMESPACE_PREFIX, String.valueOf(appId));
-
         Map<String, Object> preferences = loadFromStore(config, ns, "user_prefs", Map.of());
         String projectSummary = loadStringFromStore(config, ns, "project_summary", "");
         String designDecisions = loadStringFromStore(config, ns, "design_decisions", "");
         String knownIssues = loadStringFromStore(config, ns, "known_issues", "");
 
-        var messages = CodeGenWorkflowState.messages(state);
+        var messages = deduplicateConsecutiveMessages(CodeGenWorkflowState.messages(state));
         if (messages.size() > MAX_MESSAGES) {
             messages = messages.subList(messages.size() - MAX_MESSAGES, messages.size());
         }
 
         log.info("LoadMemory 完成，appId={}, messagesCount={}, hasSummary={}",
                 appId, messages.size(), !projectSummary.isEmpty());
-
         Map<String, Object> result = new HashMap<>(CodeGenWorkflowState.stepEvent(state, "load_memory", "加载项目上下文"));
         result.put(CodeGenWorkflowState.USER_PREFERENCES, preferences);
         result.put(CodeGenWorkflowState.PROJECT_SUMMARY, projectSummary);
@@ -80,5 +78,26 @@ public class LoadMemoryNode implements NodeActionWithConfig {
             log.warn("从 Store 加载失败, key={}, error={}", key, e.getMessage());
         }
         return defaultVal;
+    }
+
+    private List<Message> deduplicateConsecutiveMessages(List<Message> messages) {
+        if (messages == null || messages.size() <= 1) {
+            return messages == null ? List.of() : messages;
+        }
+        java.util.ArrayList<Message> result = new java.util.ArrayList<>();
+        Message previous = null;
+        for (Message message : messages) {
+            if (message == null) {
+                continue;
+            }
+            if (previous != null
+                    && previous.getMessageType() == message.getMessageType()
+                    && java.util.Objects.equals(previous.getText(), message.getText())) {
+                continue;
+            }
+            result.add(message);
+            previous = message;
+        }
+        return result;
     }
 }
