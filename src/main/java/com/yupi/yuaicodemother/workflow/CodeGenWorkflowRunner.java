@@ -33,7 +33,9 @@ public class CodeGenWorkflowRunner {
                                          CodeGenTypeEnum codeGenType,
                                          Store store) {
         String runId = UUID.randomUUID().toString();
-        log.info("启动统一聊天 Graph 工作流，runId={}, appId={}", runId, appId);
+        long startTime = System.currentTimeMillis();
+        log.info("Graph 工作流启动，runId={}, appId={}, msgPreview={}", runId, appId,
+                message.length() > 80 ? message.substring(0, 80) + "..." : message);
 
         RunnableConfig.Builder configBuilder = RunnableConfig.builder()
                 .threadId("app:chat:" + appId);
@@ -46,7 +48,11 @@ public class CodeGenWorkflowRunner {
         return workflowFactory.compiledGraph()
                 .stream(CodeGenWorkflowState.initialState(runId, appId, message, codeGenType), config)
                 .concatMap(output -> toOutputEvents(output, outputState, appId, codeGenType))
-                .doOnComplete(() -> log.info("Graph 工作流完成，runId={}, appId={}", runId, appId))
+                .doOnComplete(() -> {
+                    long elapsed = System.currentTimeMillis() - startTime;
+                    log.info("Graph 工作流完成，runId={}, appId={}, nodes={}, events={}, elapsed={}ms",
+                            runId, appId, outputState.nodeCount, outputState.eventCount, elapsed);
+                })
                 .doOnError(error -> log.warn("Graph 工作流执行失败，runId={}, appId={}, error={}",
                         runId, appId, error.getMessage(), error))
                 .onErrorResume(error -> Flux.just(
@@ -62,28 +68,33 @@ public class CodeGenWorkflowRunner {
         if (output == null || output.isSTART() || output.isEND() || output.state() == null) {
             return Flux.empty();
         }
+        outputState.nodeCount++;
         String currentStep = output.state().value(CodeGenWorkflowState.CURRENT_STEP, "");
         log.info("Graph 节点完成，node={}, step={}", output.node(), currentStep);
         return Flux.concat(
-                toStreamingEvent(output, appId, codeGenType),
+                toStreamingEvent(output, outputState, appId, codeGenType),
                 toStateEvents(output, outputState, appId, codeGenType)
         );
     }
 
     private Flux<WorkflowStreamEvent> toStreamingEvent(NodeOutput output,
+                                                       WorkflowOutputState outputState,
                                                        Long appId,
                                                        CodeGenTypeEnum codeGenType) {
         if (output instanceof StreamingOutput<?> streamingOutput) {
             Object originData = streamingOutput.getOriginData();
             if (originData instanceof WorkflowStreamEvent event) {
+                outputState.addEventKind(event.eventType());
                 return Flux.just(event.withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
             }
             if (originData instanceof String text) {
+                outputState.addEventKind("stream_text");
                 return Flux.just(WorkflowStreamEvent.text(output.node(), text)
                         .withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
             }
             String chunk = streamingOutput.chunk();
             if (StrUtil.isNotBlank(chunk)) {
+                outputState.addEventKind("stream_text");
                 return Flux.just(WorkflowStreamEvent.text(output.node(), chunk)
                         .withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
             }
@@ -119,10 +130,21 @@ public class CodeGenWorkflowRunner {
         if (!outputState.seenEvents.add(eventKey)) {
             return Flux.empty();
         }
+        outputState.addEventKind(event.eventType());
         return Flux.just(event.withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
     }
 
     private static class WorkflowOutputState {
-        private final Set<String> seenEvents = new HashSet<>();
+        final Set<String> seenEvents = new HashSet<>();
+        int nodeCount;
+        int eventCount;
+        final Map<String, Integer> eventKindCounts = new HashMap<>();
+
+        void addEventKind(String kind) {
+            eventCount++;
+            if (kind != null) {
+                eventKindCounts.merge(kind, 1, Integer::sum);
+            }
+        }
     }
 }

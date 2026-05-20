@@ -28,11 +28,14 @@ public class VueProjectBuildNode implements NodeAction {
     public Map<String, Object> apply(OverAllState state) {
         String runId = CodeGenWorkflowState.runId(state);
         String generatedCodeDir = state.value(CodeGenWorkflowState.GENERATED_CODE_DIR, "");
+        log.info("开始构建项目，runId={}, dir={}", runId, generatedCodeDir);
+        long startTime = System.currentTimeMillis();
         VueProjectBuilder.BuildResult buildResult = vueProjectBuilder.buildProjectWithResult(generatedCodeDir, false);
         String buildResultDir = buildResult.success()
                 ? generatedCodeDir + File.separator + "dist"
                 : generatedCodeDir;
-        log.info("工作流 Vue 构建完成，runId={}, success={}", runId, buildResult.success());
+        log.info("构建完成，runId={}, success={}, elapsed={}ms", runId, buildResult.success(),
+                System.currentTimeMillis() - startTime);
         int stepNo = CodeGenWorkflowState.currentStepNo(state) + 1;
         int retryCount = CodeGenWorkflowState.retryCount(state);
         String failureStage = "";

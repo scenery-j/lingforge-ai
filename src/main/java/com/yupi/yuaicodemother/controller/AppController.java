@@ -23,6 +23,7 @@ import com.yupi.yuaicodemother.service.ProjectDownloadService;
 import com.yupi.yuaicodemother.service.UserService;
 import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.MediaType;
@@ -46,6 +47,7 @@ import java.util.Map;
  *
  * @author <a href="https://github.com/liyupi">程序员鱼皮</a>
  */
+@Slf4j
 @RestController
 @RequestMapping("/app")
 public class AppController {
@@ -90,6 +92,7 @@ public class AppController {
     public Flux<ServerSentEvent<String>> chat(@RequestParam Long appId,
                                               @RequestParam String message,
                                               HttpServletRequest request) {
+        log.info("聊天请求进入，appId={}, messageLength={}", appId, message.length());
         Flux<WorkflowStreamEvent> eventFlux = Flux.defer(() -> {
             ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 id 错误");
             ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "消息不能为空");
