@@ -342,17 +342,11 @@ type GenerationReportInput =
   | { type: 'text'; text: string }
 
 interface WorkflowEventPayload {
-  eventId?: string
   eventType?: string
-  appId?: number
-  codeGenType?: string
   node?: string
   stepNo?: number
-  displayText?: string
-  payload?: Record<string, any>
-  timestamp?: number
-  persistable?: boolean
   d?: string
+  payload?: Record<string, any>
 }
 
 interface CodeFileNode {
@@ -652,7 +646,7 @@ const normalizeStepTitle = (content: string) => {
 const appendStepFromEvent = (index: number, payload: WorkflowEventPayload) => {
   const stepNo = payload.stepNo
   if (!stepNo) return
-  const title = normalizeStepTitle(payload.displayText || payload.d || '')
+  const title = normalizeStepTitle(payload.d || '')
   const messageItem = messages.value[index]
   if (messageItem?.reportItems?.some((item) => item.type === 'step' && item.stepNo === stepNo && item.title === title)) {
     return
@@ -848,7 +842,7 @@ const handleFileOperationEvent = async (payload: WorkflowEventPayload, aiMessage
 }
 
 const handleWorkflowEvent = async (eventName: string, payload: WorkflowEventPayload, aiMessageIndex: number) => {
-  const content = payload.displayText || payload.d || ''
+  const content = payload.d || ''
   if (eventName === 'stream_text') {
     if (payload.node === 'general_chat') {
       appendAiContent(aiMessageIndex, content)

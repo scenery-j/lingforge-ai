@@ -107,17 +107,11 @@ public class AppController {
 
     private ServerSentEvent<String> toServerSentEvent(WorkflowStreamEvent event) {
         Map<String, Object> data = new LinkedHashMap<>();
-        data.put("eventId", event.eventId());
-        data.put("eventType", event.eventType());
-        data.put("appId", event.appId());
-        data.put("codeGenType", event.codeGenType());
+        data.put("d", event.displayText());
         data.put("node", event.node());
         data.put("stepNo", event.stepNo());
-        data.put("displayText", event.displayText());
         data.put("payload", event.payload());
-        data.put("timestamp", event.timestamp());
-        data.put("persistable", event.persistable());
-        data.put("d", event.displayText());
+        data.put("eventType", event.eventType());
         return ServerSentEvent.<String>builder()
                 .event(StrUtil.blankToDefault(event.eventType(), "message"))
                 .data(JSONUtil.toJsonStr(data))
