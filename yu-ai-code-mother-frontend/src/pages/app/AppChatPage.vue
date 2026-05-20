@@ -24,7 +24,7 @@
           </template>
           下载代码
         </a-button>
-        <a-button type="primary" @click="deployApp" :loading="deploying">
+        <a-button type="primary" @click="deployApp" :loading="deploying" :disabled="!isOwner">
           <template #icon>
             <CloudUploadOutlined />
           </template>
@@ -178,6 +178,7 @@
               class="panel-tab"
               :class="{ 'panel-tab--active': activeWorkspaceTab === 'code' }"
               type="button"
+              :disabled="!canAccessCodeWorkspace"
               @click="switchWorkspaceTab('code')"
             >
               <CodeOutlined />
@@ -219,6 +220,10 @@
           ></iframe>
         </div>
         <div v-else class="code-workspace">
+          <div v-if="!canAccessCodeWorkspace" class="code-tree-empty">
+            仅应用创建者或管理员可查看项目源码。
+          </div>
+          <template v-else>
           <aside class="code-tree" aria-label="代码文件">
             <div class="code-tree-header">
               <div class="code-tree-title">代码文件</div>
@@ -255,6 +260,7 @@
               />
             </div>
           </section>
+          </template>
         </div>
       </div>
     </div>
@@ -415,6 +421,7 @@ const visualEditor = new VisualEditor({
 
 const isOwner = computed(() => appInfo.value?.userId === loginUserStore.loginUser.id)
 const isAdmin = computed(() => loginUserStore.loginUser.userRole === 'admin')
+const canAccessCodeWorkspace = computed(() => isOwner.value || isAdmin.value)
 
 const currentFileMeta = computed(() => {
   if (!selectedFilePath.value) return '请选择一个文件查看内容'
@@ -427,6 +434,10 @@ const currentFileMeta = computed(() => {
 const switchWorkspaceTab = (tab: 'preview' | 'code') => {
   if (tab === 'preview' && isGenerating.value) {
     message.info('应用生成中，先在代码区查看实时写入内容')
+    return
+  }
+  if (tab === 'code' && !canAccessCodeWorkspace.value) {
+    message.info('仅应用创建者或管理员可查看源码')
     return
   }
   activeWorkspaceTab.value = tab
@@ -531,7 +542,7 @@ const fetchAppInfo = async () => {
       if (appInfo.value.initPrompt && isOwner.value && messages.value.length === 0 && historyLoaded.value) {
         await sendInitialMessage(appInfo.value.initPrompt)
       }
-      if (appInfo.value.codeGenType === CodeGenTypeEnum.VUE_PROJECT) {
+      if (appInfo.value.codeGenType === CodeGenTypeEnum.VUE_PROJECT && canAccessCodeWorkspace.value) {
         reloadCodeTree().catch((error) => {
           console.warn('加载代码树失败，已降级处理：', error)
         })
@@ -960,7 +971,7 @@ const scrollToBottom = () => {
 }
 
 const reloadCodeTree = async (selectFirst = true) => {
-  if (!appId.value) return
+  if (!appId.value || !canAccessCodeWorkspace.value) return
   loadingCodeTree.value = true
   try {
     const res = await listAppCodeTree({ appId: appId.value as any })
@@ -995,7 +1006,7 @@ const findFirstPreviewableFile = (nodes: CodeFileNode[]): CodeFileNode | null =>
 }
 
 const selectCodeFile = async (path: string) => {
-  if (!appId.value || !path) return
+  if (!appId.value || !path || !canAccessCodeWorkspace.value) return
   loadingCodeContent.value = true
   try {
     const res = await getAppCodeFileContent({ appId: appId.value as any, path })

@@ -44,6 +44,12 @@ public class VueProjectCodeGenerationStrategy implements CodeGenerationStrategy 
 
     @Override
     public Flux<String> generateAndSaveCodeStream(String userMessage, Long appId) {
+        return generateAndSaveCodeEvents(userMessage, appId)
+                .map(com.yupi.yuaicodemother.workflow.WorkflowStreamEvent::displayText)
+                .filter(cn.hutool.core.util.StrUtil::isNotBlank);
+    }
+
+    public Flux<com.yupi.yuaicodemother.workflow.WorkflowStreamEvent> generateAndSaveCodeEvents(String userMessage, Long appId) {
         log.info("开始流式生成 Vue 工程，appId={}, promptLength={}", appId, userMessage == null ? 0 : userMessage.length());
         try {
             return vueProjectAgent.stream(userMessage, buildConfig(appId))
@@ -51,7 +57,7 @@ public class VueProjectCodeGenerationStrategy implements CodeGenerationStrategy 
                     .doOnComplete(() -> log.info("Vue ReactAgent 流结束，appId={}", appId))
                     .doOnError(error -> log.warn("Vue ReactAgent 流失败，appId={}, error={}", appId, simplifyAiError(error), error))
                     .onErrorMap(error -> new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + simplifyAiError(error)))
-                    .transform(vueAgentStreamAdapter::adapt);
+                    .transform(nodeOutputs -> vueAgentStreamAdapter.adaptEvents(nodeOutputs, appId, CodeGenTypeEnum.VUE_PROJECT.getValue()));
         } catch (GraphRunnerException e) {
             log.warn("启动 Vue ReactAgent 流失败，appId={}, error={}", appId, simplifyAiError(e), e);
             return Flux.error(new BusinessException(ErrorCode.SYSTEM_ERROR, "AI 代码生成失败: " + simplifyAiError(e)));

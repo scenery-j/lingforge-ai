@@ -43,18 +43,7 @@ public class FileModifyTool implements VueProjectTool {
                 [工具调用] 修改文件 %s
                 替换前长度：%d 字符
                 替换后长度：%d 字符
-
-                替换前：
-                ```
-                %s
-                ```
-
-                替换后：
-                ```
-                %s
-                ```
-                """, relativeFilePath, oldLength, newLength,
-                abbreviateForDisplay(oldContent), abbreviateForDisplay(newContent));
+                """, relativeFilePath, oldLength, newLength);
     }
 
     @Tool(name = ToolNames.MODIFY_FILE, description = "修改文件内容，用新内容替换指定的旧内容；适合局部修改，重写完整文件请使用 writeFile")

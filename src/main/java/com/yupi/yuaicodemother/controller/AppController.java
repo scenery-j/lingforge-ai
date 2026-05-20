@@ -21,6 +21,7 @@ import com.yupi.yuaicodemother.model.vo.AppVO;
 import com.yupi.yuaicodemother.service.AppService;
 import com.yupi.yuaicodemother.service.ProjectDownloadService;
 import com.yupi.yuaicodemother.service.UserService;
+import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import jakarta.annotation.Resource;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -32,6 +33,7 @@ import reactor.core.publisher.Mono;
 
 import java.io.File;
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -61,7 +63,7 @@ public class AppController {
     public Flux<ServerSentEvent<String>> chatToGenCode(@RequestParam Long appId,
                                                        @RequestParam String message,
                                                        HttpServletRequest request) {
-        Flux<String> contentFlux = Flux.defer(() -> {
+        Flux<WorkflowStreamEvent> eventFlux = Flux.defer(() -> {
             // 参数校验
             ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 id 错误");
             ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "提示词不能为空");
@@ -69,31 +71,39 @@ public class AppController {
             User loginUser = userService.getLoginUser(request);
             // 调用服务生成代码（SSE 流式返回）
             return appService.chatToGenCode(appId, message, loginUser);
-        }).onErrorResume(error -> Flux.just(formatSseErrorMessage(error)));
-        return contentFlux
-                .map(chunk -> {
-                    // 前端已有 SSE 消费协议依赖 d 字段，内部流处理可以变化，但这里的包装格式不能随意调整。
-                    Map<String, String> wrapper = Map.of("d", chunk);
-                    String jsonData = JSONUtil.toJsonStr(wrapper);
-                    return ServerSentEvent.<String>builder()
-                            .data(jsonData)
-                            .build();
-                })
-                // 当前 Flux 完全结束（发出 onComplete 信号）之后，才订阅并发射后面 Mono 中的元素，确保在流结束之后发送 done 事件， 如果使用 doOnComplete 流完成时执行回调，但不能向流中发射新元素
-                .concatWith(Mono.just(
-                        // done 事件用于通知前端流式生成结束，不能用普通数据 chunk 替代。
-                        ServerSentEvent.<String>builder()
-                                .event("done")
-                                .data("")
-                                .build()
-                ));
+        }).onErrorResume(error -> Flux.just(WorkflowStreamEvent.error(appId, "unknown", formatSseErrorMessage(error))));
+        return eventFlux
+                .map(this::toServerSentEvent)
+                .concatWith(Mono.just(ServerSentEvent.<String>builder()
+                        .event("done")
+                        .data("")
+                        .build()));
+    }
+
+    private ServerSentEvent<String> toServerSentEvent(WorkflowStreamEvent event) {
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("eventId", event.eventId());
+        data.put("eventType", event.eventType());
+        data.put("appId", event.appId());
+        data.put("codeGenType", event.codeGenType());
+        data.put("node", event.node());
+        data.put("stepNo", event.stepNo());
+        data.put("displayText", event.displayText());
+        data.put("payload", event.payload());
+        data.put("timestamp", event.timestamp());
+        data.put("persistable", event.persistable());
+        data.put("d", event.displayText());
+        return ServerSentEvent.<String>builder()
+                .event(StrUtil.blankToDefault(event.eventType(), "message"))
+                .data(JSONUtil.toJsonStr(data))
+                .build();
     }
 
     private String formatSseErrorMessage(Throwable error) {
         if (error instanceof BusinessException businessException) {
-            return "\n\n[生成失败] " + businessException.getMessage() + "\n\n";
+            return businessException.getMessage();
         }
-        return "\n\n[生成失败] " + error.getMessage() + "\n\n";
+        return error.getMessage();
     }
 
     /**

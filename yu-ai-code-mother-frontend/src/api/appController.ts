@@ -86,6 +86,36 @@ export async function chatToGenCode(
   })
 }
 
+/** 此处后端没有提供注释 GET /app/code/content/${param0} */
+export async function getAppCodeFileContent(
+  params: API.getAppCodeFileContentParams,
+  options?: { [key: string]: any }
+) {
+  const { appId: param0, ...queryParams } = params
+  return request<API.BaseResponseCodeFileContentVO>(`/app/code/content/${param0}`, {
+    method: 'GET',
+    params: {
+      ...queryParams,
+    },
+    ...(options || {}),
+  })
+}
+
+/** 此处后端没有提供注释 GET /app/code/tree/${param0} */
+export async function listAppCodeTree(
+  params: API.listAppCodeTreeParams,
+  options?: { [key: string]: any }
+) {
+  const { appId: param0, ...queryParams } = params
+  return request<API.BaseResponseListCodeFileNodeVO>(`/app/code/tree/${param0}`, {
+    method: 'GET',
+    params: {
+      ...queryParams,
+    },
+    ...(options || {}),
+  })
+}
+
 /** 此处后端没有提供注释 POST /app/delete */
 export async function deleteApp(body: API.DeleteRequest, options?: { [key: string]: any }) {
   return request<API.BaseResponseBoolean>('/app/delete', {

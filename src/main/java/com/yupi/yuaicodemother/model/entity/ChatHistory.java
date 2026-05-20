@@ -42,10 +42,28 @@ public class ChatHistory implements Serializable {
     private String message;
 
     /**
+     * 可展示内容，支持 Markdown。
+     */
+    @Column("displayText")
+    private String displayText;
+
+    /**
      * user/ai
      */
     @Column("messageType")
     private String messageType;
+
+    /**
+     * 事件类型
+     */
+    @Column("eventType")
+    private String eventType;
+
+    /**
+     * 事件数据
+     */
+    @Column("eventData")
+    private String eventData;
 
     /**
      * 应用id

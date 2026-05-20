@@ -18,6 +18,13 @@ router.beforeEach(async (to, from, next) => {
     firstFetchLoginUser = false
   }
   const toUrl = to.fullPath
+  const isSharedAppChat = to.path.startsWith('/app/chat/') && to.query.view === '1'
+  const requiresLogin = to.path.startsWith('/admin') || (to.path.startsWith('/app') && !isSharedAppChat)
+  if (requiresLogin && !loginUser?.id) {
+    message.warning('请先登录')
+    next(`/user/login?redirect=${toUrl}`)
+    return
+  }
   if (toUrl.startsWith('/admin')) {
     if (!loginUser || loginUser.userRole !== 'admin') {
       message.error('没有权限')

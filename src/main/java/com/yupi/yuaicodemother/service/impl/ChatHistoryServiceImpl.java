@@ -39,6 +39,17 @@ public class ChatHistoryServiceImpl extends ServiceImpl<ChatHistoryMapper, ChatH
 
     @Override
     public boolean addChatMessage(Long appId, String message, String messageType, Long userId) {
+        return addChatEvent(appId, messageType, null, message, message, null, userId);
+    }
+
+    @Override
+    public boolean addChatEvent(Long appId,
+                                String messageType,
+                                String eventType,
+                                String message,
+                                String displayText,
+                                String eventData,
+                                Long userId) {
         // 基础校验
         ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用ID不能为空");
         ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "消息内容不能为空");
@@ -51,7 +62,10 @@ public class ChatHistoryServiceImpl extends ServiceImpl<ChatHistoryMapper, ChatH
         ChatHistory chatHistory = ChatHistory.builder()
                 .appId(appId)
                 .message(message)
+                .displayText(StrUtil.blankToDefault(displayText, message))
                 .messageType(messageType)
+                .eventType(eventType)
+                .eventData(eventData)
                 .userId(userId)
                 .build();
         return this.save(chatHistory);
@@ -114,7 +128,9 @@ public class ChatHistoryServiceImpl extends ServiceImpl<ChatHistoryMapper, ChatH
         }
         Long id = chatHistoryQueryRequest.getId();
         String message = chatHistoryQueryRequest.getMessage();
+        String displayText = chatHistoryQueryRequest.getDisplayText();
         String messageType = chatHistoryQueryRequest.getMessageType();
+        String eventType = chatHistoryQueryRequest.getEventType();
         Long appId = chatHistoryQueryRequest.getAppId();
         Long userId = chatHistoryQueryRequest.getUserId();
         LocalDateTime lastCreateTime = chatHistoryQueryRequest.getLastCreateTime();
@@ -123,7 +139,9 @@ public class ChatHistoryServiceImpl extends ServiceImpl<ChatHistoryMapper, ChatH
         // 拼接查询条件
         queryWrapper.eq("id", id)
                 .like("message", message)
+                .like("displayText", displayText)
                 .eq("messageType", messageType)
+                .eq("eventType", eventType)
                 .eq("appId", appId)
                 .eq("userId", userId);
         // 游标查询逻辑 - 只使用 createTime 作为游标

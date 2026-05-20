@@ -1,9 +1,11 @@
 package com.yupi.yuaicodemother.core;
 
 import com.yupi.yuaicodemother.core.generator.CodeGenerationStrategy;
+import com.yupi.yuaicodemother.core.generator.VueProjectCodeGenerationStrategy;
 import com.yupi.yuaicodemother.exception.BusinessException;
 import com.yupi.yuaicodemother.exception.ErrorCode;
 import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
+import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
@@ -36,6 +38,18 @@ public class AiCodeGeneratorFacade {
                 appId, codeGenTypeEnum == null ? null : codeGenTypeEnum.getValue(),
                 userMessage == null ? 0 : userMessage.length());
         return getStrategy(codeGenTypeEnum).generateAndSaveCodeStream(userMessage, appId);
+    }
+
+    public Flux<WorkflowStreamEvent> generateAndSaveCodeEventStream(String userMessage,
+                                                                    CodeGenTypeEnum codeGenTypeEnum,
+                                                                    Long appId) {
+        CodeGenerationStrategy strategy = getStrategy(codeGenTypeEnum);
+        if (strategy instanceof VueProjectCodeGenerationStrategy vueStrategy) {
+            return vueStrategy.generateAndSaveCodeEvents(userMessage, appId);
+        }
+        return strategy.generateAndSaveCodeStream(userMessage, appId)
+                .map(chunk -> WorkflowStreamEvent.text("react_agent_generate", chunk)
+                        .withRuntimeDefaults(appId, codeGenTypeEnum.getValue(), "react_agent_generate"));
     }
 
     private CodeGenerationStrategy getStrategy(CodeGenTypeEnum codeGenTypeEnum) {

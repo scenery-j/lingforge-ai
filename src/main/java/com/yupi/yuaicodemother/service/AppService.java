@@ -7,6 +7,7 @@ import com.yupi.yuaicodemother.model.dto.app.AppQueryRequest;
 import com.yupi.yuaicodemother.model.entity.App;
 import com.yupi.yuaicodemother.model.entity.User;
 import com.yupi.yuaicodemother.model.vo.AppVO;
+import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import reactor.core.publisher.Flux;
 
 import java.util.List;
@@ -26,7 +27,7 @@ public interface AppService extends IService<App> {
      * @param loginUser 登录用户
      * @return
      */
-    Flux<String> chatToGenCode(Long appId, String message, User loginUser);
+    Flux<WorkflowStreamEvent> chatToGenCode(Long appId, String message, User loginUser);
 
     /**
      * 创建应用

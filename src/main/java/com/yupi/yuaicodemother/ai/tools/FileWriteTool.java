@@ -1,6 +1,5 @@
 package com.yupi.yuaicodemother.ai.tools;
 
-import cn.hutool.core.io.FileUtil;
 import cn.hutool.json.JSONObject;
 import org.springframework.ai.chat.messages.ToolResponseMessage;
 import org.springframework.ai.chat.model.ToolContext;
@@ -36,16 +35,12 @@ public class FileWriteTool implements VueProjectTool {
     @Override
     public String formatToolResponse(ToolResponseMessage.ToolResponse toolResponse, JSONObject arguments) {
         String relativeFilePath = arguments.getStr("relativeFilePath");
-        String suffix = FileUtil.getSuffix(relativeFilePath);
         String content = arguments.getStr("content");
         int length = content == null ? 0 : content.length();
         return String.format("""
                 [工具调用] 写入文件 %s
                 内容长度：%d 字符
-                ```%s
-                %s
-                ```
-                """, relativeFilePath, length, suffix, abbreviateForDisplay(content));
+                """, relativeFilePath, length);
     }
 
     @Tool(name = ToolNames.WRITE_FILE, description = "写入完整文件内容到指定相对路径；如果文件已存在会覆盖原文件")

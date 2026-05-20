@@ -25,9 +25,19 @@ public class ChatHistoryQueryRequest extends PageRequest implements Serializable
     private String message;
 
     /**
+     * 可展示内容
+     */
+    private String displayText;
+
+    /**
      * 消息类型（user/ai）
      */
     private String messageType;
+
+    /**
+     * 事件类型
+     */
+    private String eventType;
 
     /**
      * 应用id

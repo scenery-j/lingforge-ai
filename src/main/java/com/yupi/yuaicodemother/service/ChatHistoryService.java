@@ -28,6 +28,14 @@ public interface ChatHistoryService extends IService<ChatHistory> {
      */
     boolean addChatMessage(Long appId, String message, String messageType, Long userId);
 
+    boolean addChatEvent(Long appId,
+                         String messageType,
+                         String eventType,
+                         String message,
+                         String displayText,
+                         String eventData,
+                         Long userId);
+
     /**
      * 根据应用 id 删除对话历史
      *
