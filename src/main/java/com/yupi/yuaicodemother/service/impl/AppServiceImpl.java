@@ -28,6 +28,7 @@ import com.yupi.yuaicodemother.service.AppFileCleanupService;
 import com.yupi.yuaicodemother.service.ChatHistoryService;
 import com.yupi.yuaicodemother.service.ScreenshotService;
 import com.yupi.yuaicodemother.service.UserService;
+import com.alibaba.cloud.ai.graph.store.StoreItem;
 import com.yupi.yuaicodemother.workflow.CodeGenWorkflowRunner;
 import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import jakarta.annotation.Resource;
@@ -84,6 +85,9 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     @Resource
     private com.alibaba.cloud.ai.graph.store.stores.MemoryStore appLongTermMemoryStore;
 
+    @Resource
+    private org.redisson.api.RedissonClient redissonClient;
+
     @Override
     public Flux<WorkflowStreamEvent> chatToGenCode(Long appId, String message, User loginUser) {
         return chat(appId, message, loginUser);
@@ -110,7 +114,7 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         chatHistoryService.addChatMessage(appId, message, ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
         // 6. 统一进入 Graph 工作流（意图路由在 Graph 内部完成）
         GenerationHistoryMarkdownBuilder historyBuilder = new GenerationHistoryMarkdownBuilder(app.getAppName(), message);
-        return codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum, appLongTermMemoryStore)
+        return codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum, appLongTermMemoryStore) // todo 需要替换为 RedisStore
                 .doOnNext(historyBuilder::append)
                 .doOnComplete(() -> chatHistoryService.addChatEvent(
                         appId, ChatHistoryMessageTypeEnum.AI.getValue(),
@@ -382,11 +386,44 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         } catch (Exception e) {
             log.error("删除应用关联的对话历史失败，appId={}, error={}", appId, e.getMessage(), e);
         }
+        // 清理长期记忆 Store
+        cleanupAppLongTermMemory(appId);
+        // 清理 Redis 短期记忆 checkpoint
+        cleanupAppCheckpoints(appId);
         // 删除应用
         boolean removed = super.removeById(id);
         if (removed) {
             appFileCleanupService.cleanupAppFiles(app);
         }
         return removed;
+    }
+
+    private void cleanupAppLongTermMemory(long appId) {
+        try {
+            List<String> ns = List.of("app", String.valueOf(appId));
+            for (String key : List.of("user_prefs", "project_summary", "design_decisions", "known_issues")) {
+                appLongTermMemoryStore.getItem(ns, key).ifPresent(item -> {
+                    // MemoryStore 没有 deleteItem，用空值覆盖
+                    appLongTermMemoryStore.putItem(
+                            StoreItem.of(ns, key, java.util.Map.of()));
+                });
+            }
+            log.info("已清理应用长期记忆 Store，appId={}", appId);
+        } catch (Exception e) {
+            log.warn("清理长期记忆失败，appId={}, error={}", appId, e.getMessage());
+        }
+    }
+
+    private void cleanupAppCheckpoints(long appId) {
+        try {
+            String keyPattern = "*app:chat:" + appId + "*";
+            var keys = redissonClient.getKeys();
+            for (String key : keys.getKeysStreamByPattern(keyPattern, 10).toList()) {
+                keys.delete(key);
+            }
+            log.info("已清理应用 Redis checkpoint，appId={}, pattern={}", appId, keyPattern);
+        } catch (Exception e) {
+            log.warn("清理 Redis checkpoint 失败，appId={}, error={}", appId, e.getMessage());
+        }
     }
 }
