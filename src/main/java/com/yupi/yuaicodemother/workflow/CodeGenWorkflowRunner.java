@@ -4,19 +4,19 @@ import com.alibaba.cloud.ai.graph.NodeOutput;
 import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.streaming.StreamingOutput;
 import cn.hutool.core.util.StrUtil;
+import com.alibaba.cloud.ai.graph.store.Store;
 import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Flux;
 
-import java.util.Collection;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Set;
-import java.util.UUID;
+import java.util.*;
 
 /**
- * 代码生成 Graph 工作流执行入口。
+ * 统一 Graph 工作流执行入口。
+ *
+ * <p>threadId = "app:chat:{appId}"，同一应用的所有对话共享状态。
+ * Store 通过 RunnableConfig 传入，NodeActionWithConfig 节点内访问。
  */
 @Slf4j
 @Service
@@ -28,27 +28,31 @@ public class CodeGenWorkflowRunner {
         this.workflowFactory = workflowFactory;
     }
 
-    public Flux<String> run(Long appId, String message, CodeGenTypeEnum codeGenType) {
-        return runEvents(appId, message, codeGenType)
-                .map(WorkflowStreamEvent::displayText)
-                .filter(StrUtil::isNotBlank);
-    }
-
-    public Flux<WorkflowStreamEvent> runEvents(Long appId, String message, CodeGenTypeEnum codeGenType) {
+    public Flux<WorkflowStreamEvent> run(Long appId,
+                                         String message,
+                                         CodeGenTypeEnum codeGenType,
+                                         Store store) {
         String runId = UUID.randomUUID().toString();
-        log.info("启动 Graph 代码生成工作流，runId={}, appId={}, codeGenType={}", runId, appId, codeGenType.getValue());
-        RunnableConfig config = RunnableConfig.builder()
-                .threadId("workflow:codegen:" + appId + ":" + runId)
-                .build();
+        log.info("启动统一聊天 Graph 工作流，runId={}, appId={}", runId, appId);
+
+        RunnableConfig.Builder configBuilder = RunnableConfig.builder()
+                .threadId("app:chat:" + appId);
+        if (store != null) {
+            configBuilder.store(store);
+        }
+        RunnableConfig config = configBuilder.build();
+
         WorkflowOutputState outputState = new WorkflowOutputState();
         return workflowFactory.compiledGraph()
                 .stream(CodeGenWorkflowState.initialState(runId, appId, message, codeGenType), config)
                 .concatMap(output -> toOutputEvents(output, outputState, appId, codeGenType))
-                .doOnComplete(() -> log.info("Graph 代码生成工作流完成，runId={}, appId={}", runId, appId))
-                .doOnError(error -> log.warn("Graph 工作流执行失败，runId={}, appId={}, error={}", runId, appId, error.getMessage(), error))
-                // 这里把异常转成 app_error 事件继续向前端输出，调用方需要根据事件类型而不是 doOnError 判断失败。
-                .onErrorResume(error -> Flux.just(WorkflowStreamEvent.error(appId, codeGenType.getValue(), error.getMessage())))
-                .filter(event -> event != null && (StrUtil.isNotBlank(event.displayText()) || event.payload() != null));
+                .doOnComplete(() -> log.info("Graph 工作流完成，runId={}, appId={}", runId, appId))
+                .doOnError(error -> log.warn("Graph 工作流执行失败，runId={}, appId={}, error={}",
+                        runId, appId, error.getMessage(), error))
+                .onErrorResume(error -> Flux.just(
+                        WorkflowStreamEvent.error(appId, codeGenType.getValue(), error.getMessage())))
+                .filter(event -> event != null
+                        && (StrUtil.isNotBlank(event.displayText()) || event.payload() != null));
     }
 
     private Flux<WorkflowStreamEvent> toOutputEvents(NodeOutput output,
@@ -109,7 +113,9 @@ public class CodeGenWorkflowRunner {
                                               WorkflowOutputState outputState,
                                               Long appId,
                                               CodeGenTypeEnum codeGenType) {
-        String eventKey = output.node() + ":" + event.eventType() + ":" + event.stepNo() + ":" + event.displayText();
+        String eventKey = StrUtil.isNotBlank(event.eventId())
+                ? event.eventId()
+                : event.eventType() + ":" + event.stepNo() + ":" + event.displayText();
         if (!outputState.seenEvents.add(eventKey)) {
             return Flux.empty();
         }

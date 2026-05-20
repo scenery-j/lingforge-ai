@@ -81,54 +81,60 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
     @Resource
     private AppFileCleanupService appFileCleanupService;
 
+    @Resource
+    private com.alibaba.cloud.ai.graph.store.stores.MemoryStore appLongTermMemoryStore;
+
     @Override
     public Flux<WorkflowStreamEvent> chatToGenCode(Long appId, String message, User loginUser) {
+        return chat(appId, message, loginUser);
+    }
+
+    @Override
+    public Flux<WorkflowStreamEvent> chat(Long appId, String message, User loginUser) {
         // 1. 参数校验
         ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 ID 错误");
-        ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "提示词不能为空");
+        ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "消息不能为空");
         // 2. 查询应用信息
         App app = this.getById(appId);
         ThrowUtils.throwIf(app == null, ErrorCode.NOT_FOUND_ERROR, "应用不存在");
-        // 3. 权限校验，仅本人可以和自己的应用对话
+        // 3. 权限校验
         if (!app.getUserId().equals(loginUser.getId())) {
             throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限访问该应用");
         }
-        // 4. 获取应用的代码生成类型
-        String codeGenType = app.getCodeGenType();
-        CodeGenTypeEnum codeGenTypeEnum = CodeGenTypeEnum.getEnumByValue(codeGenType);
+        // 4. 获取代码生成类型
+        CodeGenTypeEnum codeGenTypeEnum = CodeGenTypeEnum.getEnumByValue(app.getCodeGenType());
         if (codeGenTypeEnum == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "应用代码生成类型错误");
         }
-        // 先记录用户消息，即使后续 AI 调用失败，页面也能展示完整的失败上下文。
+        // 5. 记录用户消息
         chatHistoryService.addChatMessage(appId, message, ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
-        GenerationHistoryMarkdownBuilder historyBuilder = new GenerationHistoryMarkdownBuilder(app.getAppName());
-        // Graph 工作流负责素材规划、提示词增强、AI 路由、ReactAgent 生成、质检和 Vue 构建。
-        return codeGenWorkflowRunner.runEvents(appId, message, codeGenTypeEnum)
+        // 6. 统一进入 Graph 工作流（意图路由在 Graph 内部完成）
+        GenerationHistoryMarkdownBuilder historyBuilder = new GenerationHistoryMarkdownBuilder(app.getAppName(), message);
+        return codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum, appLongTermMemoryStore)
                 .doOnNext(historyBuilder::append)
                 .doOnComplete(() -> chatHistoryService.addChatEvent(
-                        appId,
-                        ChatHistoryMessageTypeEnum.AI.getValue(),
+                        appId, ChatHistoryMessageTypeEnum.AI.getValue(),
                         "generation_summary",
                         historyBuilder.buildSuccessMessage(),
                         historyBuilder.buildSuccessMessage(),
-                        null,
-                        loginUser.getId()))
+                        null, loginUser.getId()))
                 .doOnError(error -> chatHistoryService.addChatEvent(
-                        appId,
-                        ChatHistoryMessageTypeEnum.AI.getValue(),
+                        appId, ChatHistoryMessageTypeEnum.AI.getValue(),
                         "app_error",
                         historyBuilder.buildFailureMessage(error.getMessage()),
                         historyBuilder.buildFailureMessage(error.getMessage()),
-                        null,
-                        loginUser.getId()));
+                        null, loginUser.getId()));
     }
 
     private static final class GenerationHistoryMarkdownBuilder {
 
         private final StringBuilder markdown = new StringBuilder();
+        private final String userMessage;
+        private String lastAssistantText = "";
         private boolean hasError;
 
-        private GenerationHistoryMarkdownBuilder(String appName) {
+        private GenerationHistoryMarkdownBuilder(String appName, String userMessage) {
+            this.userMessage = userMessage;
             markdown.append("## 生成过程记录\n\n");
             markdown.append("应用名称：")
                     .append(StrUtil.blankToDefault(appName, "未命名应用"))
@@ -146,6 +152,9 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
             if (StrUtil.isBlank(content)) {
                 return;
             }
+            if ("stream_text".equals(event.eventType())) {
+                lastAssistantText = content;
+            }
             if ("generation_done".equals(event.eventType())) {
                 return;
             }
@@ -156,13 +165,30 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
             if (hasError) {
                 return buildFailureMessage("工作流执行过程中出现错误，已停止后续步骤。");
             }
-            return markdown.toString() + "## 生成完成\n\n本次生成流程已结束。";
+            StringBuilder builder = new StringBuilder();
+            if (StrUtil.isNotBlank(lastAssistantText)) {
+                builder.append(lastAssistantText).append("\n\n");
+            }
+            builder.append("## 本轮需求\n\n")
+                    .append(userMessage)
+                    .append("\n\n")
+                    .append(markdown)
+                    .append("## 生成完成\n\n本次生成流程已结束。");
+            return builder.toString();
         }
 
         private String buildFailureMessage(String errorMessage) {
-            return markdown.toString()
-                    + "## 生成失败\n\n"
-                    + StrUtil.blankToDefault(errorMessage, "生成过程中出现未知错误。");
+            StringBuilder builder = new StringBuilder();
+            if (StrUtil.isNotBlank(lastAssistantText)) {
+                builder.append(lastAssistantText).append("\n\n");
+            }
+            builder.append("## 本轮需求\n\n")
+                    .append(userMessage)
+                    .append("\n\n")
+                    .append(markdown)
+                    .append("## 生成失败\n\n")
+                    .append(StrUtil.blankToDefault(errorMessage, "生成过程中出现未知错误。"));
+            return builder.toString();
         }
     }
 

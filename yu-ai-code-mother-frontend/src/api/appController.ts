@@ -86,6 +86,20 @@ export async function chatToGenCode(
   })
 }
 
+/** 统一应用聊天接口 GET /app/chat */
+export async function chat(
+  params: API.chatParams,
+  options?: { [key: string]: any }
+) {
+  return request<API.ServerSentEventString[]>('/app/chat', {
+    method: 'GET',
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  })
+}
+
 /** 此处后端没有提供注释 GET /app/code/content/${param0} */
 export async function getAppCodeFileContent(
   params: API.getAppCodeFileContentParams,

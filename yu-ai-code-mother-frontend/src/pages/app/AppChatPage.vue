@@ -326,6 +326,7 @@ interface ChatMessage {
   reportItems?: GenerationReportItem[]
   loading?: boolean
   createTime?: string
+  compactReport?: boolean
 }
 
 type GenerationReportItem =
@@ -601,10 +602,10 @@ const sendMessage = async () => {
     }
   }
   const aiMessageIndex = addMessage('ai', '', true)
+  messages.value[aiMessageIndex].compactReport = true
   await nextTick()
   scrollToBottom()
   isGenerating.value = true
-  activeWorkspaceTab.value = 'code'
   await generateCode(messageText, aiMessageIndex)
 }
 
@@ -629,6 +630,8 @@ const appendReportItem = (index: number, item: GenerationReportInput) => {
   messageItem.reportItems.push({ ...item, id: `report-${Date.now()}-${reportSequence++}` } as GenerationReportItem)
   messageItem.loading = false
 }
+
+const shouldUseCompactReport = (index: number) => messages.value[index]?.compactReport === true
 
 const ensureReportIntro = (index: number) => {
   const messageItem = messages.value[index]
@@ -788,9 +791,12 @@ const handleFileOperationEvent = async (payload: WorkflowEventPayload, aiMessage
   const args = parseToolArguments(toolPayload.arguments)
   const path = args.relativeFilePath
   if (!path) return
-  ensureReportIntro(aiMessageIndex)
   const toolId = toolPayload.id || path
   if (toolPayload.phase === 'request') {
+    if (shouldUseCompactReport(aiMessageIndex)) {
+      return
+    }
+    ensureReportIntro(aiMessageIndex)
     const fileName = path.split('/').pop() || path
     appendReportItem(aiMessageIndex, {
       type: 'file',
@@ -818,14 +824,25 @@ const handleFileOperationEvent = async (payload: WorkflowEventPayload, aiMessage
       streamingToolBuffers.set(toolId, finalContent)
       showStreamingFile(path, finalContent)
     }
-    appendReportItem(aiMessageIndex, {
-      type: 'text',
-      text: inferFilePurpose(
+    const fileName = path.split('/').pop() || path
+    const messageItem = messages.value[aiMessageIndex]
+    if (!messageItem?.reportItems?.some((item) => item.type === 'file' && item.path === path)) {
+      appendReportItem(aiMessageIndex, {
+        type: 'file',
+        fileName,
         path,
-        typeof finalContent === 'string' ? finalContent : streamingToolBuffers.get(toolId) || '',
-        toolPayload.name === 'modifyFile' ? 'update' : 'create',
-      ),
-    })
+      })
+    }
+    if (!shouldUseCompactReport(aiMessageIndex)) {
+      appendReportItem(aiMessageIndex, {
+        type: 'text',
+        text: inferFilePurpose(
+          path,
+          typeof finalContent === 'string' ? finalContent : streamingToolBuffers.get(toolId) || '',
+          toolPayload.name === 'modifyFile' ? 'update' : 'create',
+        ),
+      })
+    }
     await reloadCodeTree(false)
   }
 }
@@ -833,15 +850,29 @@ const handleFileOperationEvent = async (payload: WorkflowEventPayload, aiMessage
 const handleWorkflowEvent = async (eventName: string, payload: WorkflowEventPayload, aiMessageIndex: number) => {
   const content = payload.displayText || payload.d || ''
   if (eventName === 'stream_text') {
+    if (payload.node === 'general_chat') {
+      appendAiContent(aiMessageIndex, content)
+      scrollToBottom()
+      return
+    }
     ensureReportIntro(aiMessageIndex)
     hasShownGeneratingHint.value = true
     return
   } else if (eventName === 'file_operation') {
+    activeWorkspaceTab.value = 'code'
     await handleFileOperationEvent(payload, aiMessageIndex)
   } else if (eventName === 'chat_step') {
+    activeWorkspaceTab.value = 'code'
+    if (shouldUseCompactReport(aiMessageIndex)) {
+      return
+    }
     ensureReportIntro(aiMessageIndex)
     appendStepFromEvent(aiMessageIndex, payload)
   } else if (eventName === 'build_status') {
+    activeWorkspaceTab.value = 'code'
+    if (shouldUseCompactReport(aiMessageIndex)) {
+      return
+    }
     appendReportItem(aiMessageIndex, {
       type: 'text',
       text: content.replace(/\s+/g, ' ').trim() || '项目构建处理中。',
@@ -852,6 +883,13 @@ const handleWorkflowEvent = async (eventName: string, payload: WorkflowEventPayl
       text: content.replace(/\s+/g, ' ').trim() || '生成过程中出现错误。',
     })
   } else if (eventName === 'generation_done') {
+    if (shouldUseCompactReport(aiMessageIndex)) {
+      const messageItem = messages.value[aiMessageIndex]
+      if (messageItem && !messageItem.reportItems?.length) {
+        appendAiContent(aiMessageIndex, '本次没有检测到文件修改。')
+      }
+      return
+    }
     appendReportItem(aiMessageIndex, {
       type: 'text',
       text: '我已经完成当前应用的生成流程，核心文件已写入项目。',
@@ -871,7 +909,7 @@ const generateCode = async (userMessage: string, aiMessageIndex: number) => {
   try {
     const baseURL = request.defaults.baseURL || API_BASE_URL
     const params = new URLSearchParams({ appId: appId.value || '', message: userMessage })
-    const url = `${baseURL}/app/chat/gen/code?${params}`
+    const url = `${baseURL}/app/chat?${params}`
     eventSource = new EventSource(url, { withCredentials: true })
     eventSource.addEventListener('message', async (event) => {
       if (streamCompleted) return

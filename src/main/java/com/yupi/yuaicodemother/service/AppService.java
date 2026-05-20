@@ -20,14 +20,19 @@ import java.util.List;
 public interface AppService extends IService<App> {
 
     /**
-     * 通过对话生成应用代码
-     *
-     * @param appId     应用 ID
-     * @param message   提示词
-     * @param loginUser 登录用户
-     * @return
+     * 通过对话生成应用代码（旧接口，保留兼容）
      */
     Flux<WorkflowStreamEvent> chatToGenCode(Long appId, String message, User loginUser);
+
+    /**
+     * 统一应用聊天（普通对话 + 代码生成）。
+     *
+     * @param appId     应用 ID
+     * @param message   用户消息
+     * @param loginUser 登录用户
+     * @return 流式工作流事件
+     */
+    Flux<WorkflowStreamEvent> chat(Long appId, String message, User loginUser);
 
     /**
      * 创建应用

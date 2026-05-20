@@ -26,7 +26,7 @@ public class QualityRoute implements EdgeAction {
                         CodeGenWorkflowState.runId(state), retryCount, sameFailureCount);
                 return "finish";
             }
-            if (retryCount <= CodeGenWorkflowState.MAX_RETRY_COUNT) {
+            if (retryCount < CodeGenWorkflowState.MAX_RETRY_COUNT) {
                 log.info("质量检查未通过，进入重试，runId={}, retryCount={}",
                         CodeGenWorkflowState.runId(state), retryCount);
                 return "retry";
@@ -42,7 +42,7 @@ public class QualityRoute implements EdgeAction {
                 return "finish";
             }
             // Vue 构建节点会先把本次失败计入 retryCount，这里使用 <= 保证首次构建失败仍然有一次回修机会。
-            if (retryCount <= CodeGenWorkflowState.MAX_RETRY_COUNT) {
+            if (retryCount < CodeGenWorkflowState.MAX_RETRY_COUNT) {
                 log.info("项目构建失败，回到生成节点进行修复，runId={}, retryCount={}",
                         CodeGenWorkflowState.runId(state), retryCount);
                 return "retry";

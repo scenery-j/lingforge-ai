@@ -12,10 +12,14 @@ import com.yupi.yuaicodemother.workflow.CodeGenWorkflowState;
 import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import com.yupi.yuaicodemother.workflow.model.QualityResult;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.MessageType;
 import reactor.core.publisher.Flux;
 
 import java.io.File;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -49,11 +53,18 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
                 "生成项目代码",
                 Map.of("codeGenType", codeGenType.getValue())
         );
+        StringBuilder aiMessageBuilder = new StringBuilder();
         Flux<Object> generationStream = Flux.concat(
                         Flux.just(startEvent),
-                        aiCodeGeneratorFacade.generateAndSaveCodeEventStream(userMessage, codeGenType, appId).cast(Object.class)
+                        aiCodeGeneratorFacade.generateAndSaveCodeEventStream(userMessage, codeGenType, appId)
+                                .doOnNext(event -> appendAiMessage(aiMessageBuilder, event))
+                                .cast(Object.class)
                 )
-                .doOnComplete(() -> log.info("工作流代码生成完成，runId={}, generatedCodeDir={}", runId, generatedCodeDir));
+                .doOnComplete(() -> log.info("工作流代码生成完成，runId={}, generatedCodeDir={}", runId, generatedCodeDir))
+                .concatWith(Flux.defer(() -> Flux.just(Map.of(
+                        CodeGenWorkflowState.MESSAGES,
+                        List.of(new AssistantMessage(buildAssistantMemory(aiMessageBuilder)))
+                ))));
         Map<String, Object> result = new HashMap<>();
         result.put(CodeGenWorkflowState.GENERATED_CODE_DIR, generatedCodeDir);
         result.put(CodeGenWorkflowState.CURRENT_STEP, "ReactAgent 代码生成");
@@ -63,37 +74,115 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
     }
 
     private String buildUserMessage(OverAllState state) {
+        String requirements = CodeGenWorkflowState.requirements(state);
+        String plan = CodeGenWorkflowState.plan(state);
+        String designDecisions = CodeGenWorkflowState.designDecisions(state);
+        String projectSummary = CodeGenWorkflowState.projectSummary(state);
+
         QualityResult qualityResult = CodeGenWorkflowState.qualityResult(state);
         String buildErrorMessage = CodeGenWorkflowState.buildErrorMessage(state);
         boolean hasQualityIssue = qualityResult != null && !qualityResult.passed();
         boolean hasBuildError = StrUtil.isNotBlank(buildErrorMessage);
-        if (!hasQualityIssue && !hasBuildError) {
-            return CodeGenWorkflowState.enhancedPrompt(state);
+
+        StringBuilder builder = new StringBuilder();
+
+        // 项目上下文
+        if (StrUtil.isNotBlank(projectSummary)) {
+            builder.append("## 当前项目\n").append(projectSummary).append("\n\n");
         }
-        StringBuilder builder = new StringBuilder(CodeGenWorkflowState.enhancedPrompt(state));
+        if (StrUtil.isNotBlank(designDecisions)) {
+            builder.append("## 已有设计决策\n").append(designDecisions).append("\n\n");
+        }
+
+        // 本轮需求与方案
+        if (StrUtil.isNotBlank(requirements)) {
+            builder.append("## 需求分析\n").append(requirements).append("\n\n");
+        }
+        if (StrUtil.isNotBlank(plan)) {
+            builder.append("## 技术方案\n").append(plan).append("\n\n");
+        }
+
+        // 对话历史
+        builder.append(buildConversationContext(state));
+
+        // 重试信息
         if (hasQualityIssue) {
-            builder.append("\n\n## 上次生成的代码存在以下问题，请修复\n");
-            if (qualityResult.getErrors() != null) {
-                qualityResult.getErrors().forEach(error -> builder.append("- ").append(error).append("\n"));
+            builder.append("\n\n## 上次代码质量问题\n");
+            qualityResult.getErrors().forEach(e -> builder.append("- ").append(e).append("\n"));
+        }
+        if (hasBuildError) {
+            builder.append("\n\n## 上次构建失败，请修复\n```text\n")
+                    .append(buildErrorMessage).append("\n```\n");
+            builder.append("优先修复构建错误（导入、路径、语法），修复后确保代码完整可运行。\n");
+        }
+        if (hasQualityIssue && qualityResult.getSuggestions() != null) {
+            qualityResult.getSuggestions().forEach(s -> builder.append("- ").append(s).append("\n"));
+        }
+
+        String result = builder.toString();
+        if (StrUtil.isBlank(result)) {
+            result = CodeGenWorkflowState.originalPrompt(state);
+        }
+        return result;
+    }
+
+    private String buildConversationContext(OverAllState state) {
+        List<Message> messages = CodeGenWorkflowState.messages(state);
+        String originalPrompt = CodeGenWorkflowState.originalPrompt(state);
+        String businessContext = CodeGenWorkflowState.businessContext(state);
+        if (messages.isEmpty()) {
+            return originalPrompt;
+        }
+        StringBuilder builder = new StringBuilder();
+        builder.append("你正在和用户连续迭代同一个应用，请基于以下同应用对话上下文理解本轮需求。\n\n");
+        if (StrUtil.isNotBlank(businessContext)) {
+            builder.append("## 业务对话历史和本轮需求\n")
+                    .append(businessContext)
+                    .append("\n");
+        }
+        builder.append("## 同应用历史对话\n");
+        int start = Math.max(0, messages.size() - 12);
+        for (int i = start; i < messages.size(); i++) {
+            Message message = messages.get(i);
+            String text = StrUtil.trim(message.getText());
+            if (StrUtil.isBlank(text)) {
+                continue;
             }
+            String role = message.getMessageType() == MessageType.USER ? "用户" : "AI";
+            builder.append("\n### ").append(role).append("\n")
+                    .append(text)
+                    .append("\n");
         }
-        if (hasBuildError) {
-            // 把原始构建报错回灌给生成 Agent，让它优先修导入、路径、语法这类可执行错误。
-            builder.append("\n\n## 上次构建失败，请根据以下报错修复项目\n");
-            builder.append("```text\n")
-                    .append(buildErrorMessage)
-                    .append("\n```\n");
-        }
-        if (hasQualityIssue && qualityResult.getSuggestions() != null && !qualityResult.getSuggestions().isEmpty()) {
-            builder.append("\n## 修复建议\n");
-            qualityResult.getSuggestions().forEach(suggestion -> builder.append("- ").append(suggestion).append("\n"));
-        }
-        if (hasBuildError) {
-            builder.append("\n## 修复要求\n")
-                    .append("- 优先修复导致构建失败的导入、导出、类型、路径或语法错误\n")
-                    .append("- 修复后继续保持已有页面结构与功能完整\n")
-                    .append("- 修复完成后确保项目可以再次通过构建\n");
-        }
+        builder.append("\n## 本轮用户需求\n")
+                .append(originalPrompt)
+                .append("\n\n请优先把本轮需求理解为对当前应用的增量修改；只有用户明确要求重做时，才整体重建。")
+                .append("\n如果用户要求回退、恢复或提到\"该修改\"，必须结合业务对话历史定位具体变更。");
         return builder.toString();
+    }
+
+    private void appendAiMessage(StringBuilder builder, WorkflowStreamEvent event) {
+        if (event == null || !event.persistable()) {
+            return;
+        }
+        if ("generation_done".equals(event.eventType())) {
+            return;
+        }
+        String text = StrUtil.trim(event.displayText());
+        if (StrUtil.isBlank(text)) {
+            return;
+        }
+        builder.append(text).append("\n\n");
+    }
+
+    private String buildAssistantMemory(StringBuilder builder) {
+        String text = StrUtil.trim(builder.toString());
+        if (StrUtil.isBlank(text)) {
+            return "本轮生成已完成。";
+        }
+        int maxLength = 12000;
+        if (text.length() <= maxLength) {
+            return text;
+        }
+        return text.substring(text.length() - maxLength);
     }
 }

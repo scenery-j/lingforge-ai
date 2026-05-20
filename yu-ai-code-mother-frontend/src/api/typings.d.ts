@@ -173,6 +173,11 @@ declare namespace API {
     message: string
   }
 
+  type chatParams = {
+    appId: string | number
+    message: string
+  }
+
   type getAppCodeFileContentParams = {
     appId: string | number
     path: string

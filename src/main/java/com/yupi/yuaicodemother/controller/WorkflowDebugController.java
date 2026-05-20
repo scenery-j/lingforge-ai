@@ -41,9 +41,9 @@ public class WorkflowDebugController {
         ThrowUtils.throwIf(app == null, ErrorCode.NOT_FOUND_ERROR, "应用不存在");
         CodeGenTypeEnum codeGenType = CodeGenTypeEnum.getEnumByValue(app.getCodeGenType());
         ThrowUtils.throwIf(codeGenType == null, ErrorCode.PARAMS_ERROR, "应用代码生成类型错误");
-        return codeGenWorkflowRunner.run(appId, message, codeGenType)
+        return codeGenWorkflowRunner.run(appId, message, codeGenType, null)
                 .map(chunk -> ServerSentEvent.<String>builder()
-                        .data(JSONUtil.toJsonStr(Map.of("d", chunk)))
+                        .data(JSONUtil.toJsonStr(new java.util.HashMap<>(Map.of("d", chunk))))
                         .build());
     }
 }

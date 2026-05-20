@@ -1,28 +1,20 @@
 package com.yupi.yuaicodemother.workflow;
 
+import com.alibaba.cloud.ai.graph.CompileConfig;
 import com.alibaba.cloud.ai.graph.CompiledGraph;
 import com.alibaba.cloud.ai.graph.StateGraph;
+import com.alibaba.cloud.ai.graph.checkpoint.config.SaverConfig;
+import com.alibaba.cloud.ai.graph.checkpoint.savers.redis.RedisSaver;
 import com.alibaba.cloud.ai.graph.exception.GraphStateException;
-import com.yupi.yuaicodemother.ai.AiCodeGenTypeRoutingService;
+import com.alibaba.cloud.ai.graph.action.AsyncNodeActionWithConfig;
 import com.yupi.yuaicodemother.core.AiCodeGeneratorFacade;
 import com.yupi.yuaicodemother.core.builder.VueProjectBuilder;
 import com.yupi.yuaicodemother.exception.BusinessException;
 import com.yupi.yuaicodemother.exception.ErrorCode;
-import com.yupi.yuaicodemother.workflow.node.CodeQualityCheckNode;
-import com.yupi.yuaicodemother.workflow.node.ContentImageCollectorNode;
-import com.yupi.yuaicodemother.workflow.node.DiagramCollectorNode;
-import com.yupi.yuaicodemother.workflow.node.IllustrationCollectorNode;
-import com.yupi.yuaicodemother.workflow.node.ImageAggregatorNode;
-import com.yupi.yuaicodemother.workflow.node.ImagePlanNode;
-import com.yupi.yuaicodemother.workflow.node.LogoCollectorNode;
-import com.yupi.yuaicodemother.workflow.node.PromptEnhancerNode;
-import com.yupi.yuaicodemother.workflow.node.ReactAgentCodeGenerateNode;
-import com.yupi.yuaicodemother.workflow.node.RouteCodeGenTypeNode;
-import com.yupi.yuaicodemother.workflow.node.VueProjectBuildNode;
+import com.yupi.yuaicodemother.workflow.node.*;
 import com.yupi.yuaicodemother.workflow.service.CodeQualityService;
-import com.yupi.yuaicodemother.workflow.service.ImagePlanningService;
-import com.yupi.yuaicodemother.workflow.service.ImageResourceCollector;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -33,7 +25,23 @@ import static com.alibaba.cloud.ai.graph.action.AsyncEdgeAction.edge_async;
 import static com.alibaba.cloud.ai.graph.action.AsyncNodeAction.node_async;
 
 /**
- * Spring AI Alibaba Graph 代码生成工作流工厂。
+ * 统一聊天代码生成 Graph 工作流工厂。
+ *
+ * <pre>
+ * Graph 结构（Mermaid）：
+ * START
+ *   → load_memory（加载长短期记忆）
+ *   → intent_router（意图分流）
+ *       → general_chat → save_memory → END
+ *       → code_generation:
+ *           → requirements_analysis（需求分析）
+ *           → plan_design（方案规划）
+ *           → code_generator（ReactAgent 生成）
+ *           → code_quality_check（质量评审）
+ *               → pass → build_project → save_memory → END
+ *               → fail → retry → code_generator（最多 2 次）
+ *   → save_memory → END
+ * </pre>
  */
 @Slf4j
 @Component
@@ -41,79 +49,91 @@ public class CodeGenWorkflowFactory {
 
     private final CompiledGraph compiledGraph;
 
-    public CodeGenWorkflowFactory(ImagePlanningService imagePlanningService,
-                                  ImageResourceCollector imageResourceCollector,
-                                  AiCodeGenTypeRoutingService routingService,
+    public CodeGenWorkflowFactory(ChatModel chatModel,
                                   AiCodeGeneratorFacade aiCodeGeneratorFacade,
                                   CodeQualityService codeQualityService,
-                                  VueProjectBuilder vueProjectBuilder) {
+                                  VueProjectBuilder vueProjectBuilder,
+                                  RedisSaver redisSaver) {
         this.compiledGraph = createCompiledGraph(
-                imagePlanningService,
-                imageResourceCollector,
-                routingService,
-                aiCodeGeneratorFacade,
-                codeQualityService,
-                vueProjectBuilder);
+                chatModel, aiCodeGeneratorFacade, codeQualityService,
+                vueProjectBuilder, redisSaver);
     }
 
     public CompiledGraph compiledGraph() {
         return compiledGraph;
     }
 
-    private CompiledGraph createCompiledGraph(ImagePlanningService imagePlanningService,
-                                              ImageResourceCollector imageResourceCollector,
-                                              AiCodeGenTypeRoutingService routingService,
+    private CompiledGraph createCompiledGraph(ChatModel chatModel,
                                               AiCodeGeneratorFacade aiCodeGeneratorFacade,
                                               CodeQualityService codeQualityService,
-                                              VueProjectBuilder vueProjectBuilder) {
+                                              VueProjectBuilder vueProjectBuilder,
+                                              RedisSaver redisSaver) {
         try {
-            StateGraph graph = new StateGraph("codegen_graph_workflow", CodeGenWorkflowState.keyStrategyFactory())
-                    .addNode("image_plan", node_async(new ImagePlanNode(imagePlanningService)))
-                    .addNode("content_image_collector", node_async(new ContentImageCollectorNode(imageResourceCollector)))
-                    .addNode("illustration_collector", node_async(new IllustrationCollectorNode(imageResourceCollector)))
-                    .addNode("diagram_collector", node_async(new DiagramCollectorNode(imageResourceCollector)))
-                    .addNode("logo_collector", node_async(new LogoCollectorNode(imageResourceCollector)))
-                    .addNode("image_aggregator", node_async(new ImageAggregatorNode()))
-                    .addNode("prompt_enhancer", node_async(new PromptEnhancerNode()))
-                    .addNode("router", node_async(new RouteCodeGenTypeNode(routingService)))
+            StateGraph graph = new StateGraph("app_chat_workflow", CodeGenWorkflowState.keyStrategyFactory())
+                    // ── 记忆加载 ──
+                    .addNode("load_memory", AsyncNodeActionWithConfig.node_async(new LoadMemoryNode()))
+                    // ── 意图路由 ──
+                    .addNode("intent_router", node_async(new IntentRouterNode(chatModel)))
+                    // ── 普通对话 ──
+                    .addNode("general_chat", node_async(new GeneralChatNode(chatModel)))
+                    // ── 代码生成链路 ──
+                    .addNode("requirements_analysis", node_async(new RequirementsAnalysisNode(chatModel)))
+                    .addNode("plan_design", node_async(new PlanDesignNode(chatModel)))
                     .addNode("code_generator", node_async(new ReactAgentCodeGenerateNode(aiCodeGeneratorFacade)))
                     .addNode("code_quality_check", node_async(new CodeQualityCheckNode(codeQualityService)))
-                    .addNode("vue_project_builder", node_async(new VueProjectBuildNode(vueProjectBuilder)))
-                    .addEdge(START, "image_plan")
-                    .addEdge("image_plan", "content_image_collector")
-                    .addEdge("image_plan", "illustration_collector")
-                    .addEdge("image_plan", "diagram_collector")
-                    .addEdge("image_plan", "logo_collector")
-                    .addEdge("content_image_collector", "image_aggregator")
-                    .addEdge("illustration_collector", "image_aggregator")
-                    .addEdge("diagram_collector", "image_aggregator")
-                    .addEdge("logo_collector", "image_aggregator")
-                    .addEdge("image_aggregator", "prompt_enhancer")
-                    .addEdge("prompt_enhancer", "router")
-                    .addEdge("router", "code_generator")
+                    .addNode("build_project", node_async(new VueProjectBuildNode(vueProjectBuilder)))
+                    // ── 记忆保存 ──
+                    .addNode("save_memory", AsyncNodeActionWithConfig.node_async(new SaveMemoryNode(chatModel)))
+
+                    // ── 边 ──
+                    .addEdge(START, "load_memory")
+                    .addEdge("load_memory", "intent_router")
+                    // 意图分流
+                    .addConditionalEdges("intent_router",
+                            edge_async(new IntentRoute()),
+                            Map.of(
+                                    "general_chat", "general_chat",
+                                    "code_generation", "requirements_analysis"
+                            ))
+                    // 普通对话直接到记忆保存
+                    .addEdge("general_chat", "save_memory")
+                    // 代码生成链路
+                    .addEdge("requirements_analysis", "plan_design")
+                    .addEdge("plan_design", "code_generator")
                     .addEdge("code_generator", "code_quality_check")
+                    // 质量检查后条件路由
                     .addConditionalEdges("code_quality_check",
                             edge_async(new QualityRoute()),
                             Map.of(
                                     "retry", "code_generator",
-                                    "build", "vue_project_builder",
-                                    "skip_build", END,
-                                    "finish", END
+                                    "build", "build_project",
+                                    "skip_build", "save_memory",
+                                    "finish", "save_memory"
                             ))
-                    .addConditionalEdges("vue_project_builder",
+                    // 构建后条件路由
+                    .addConditionalEdges("build_project",
                             edge_async(new QualityRoute()),
                             Map.of(
                                     "retry", "code_generator",
-                                    "build", END,
-                                    "skip_build", END,
-                                    "finish", END
-                            ));
-            CompiledGraph compiled = graph.compile();
-            log.info("Spring AI Alibaba Graph 工作流编译完成\n{}",
+                                    "build", "save_memory",
+                                    "skip_build", "save_memory",
+                                    "finish", "save_memory"
+                            ))
+                    // 记忆保存后结束
+                    .addEdge("save_memory", END);
+
+            SaverConfig saverConfig = SaverConfig.builder()
+                    .register(redisSaver)
+                    .build();
+            CompileConfig compileConfig = CompileConfig.builder()
+                    .saverConfig(saverConfig)
+                    .build();
+            CompiledGraph compiled = graph.compile(compileConfig);
+            log.info("统一聊天 Graph 工作流编译完成\n{}",
                     compiled.getGraph(com.alibaba.cloud.ai.graph.GraphRepresentation.Type.MERMAID).content());
             return compiled;
         } catch (GraphStateException e) {
-            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "代码生成工作流创建失败：" + e.getMessage());
+            throw new BusinessException(ErrorCode.SYSTEM_ERROR, "工作流创建失败：" + e.getMessage());
         }
     }
 }

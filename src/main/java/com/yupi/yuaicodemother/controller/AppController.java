@@ -80,6 +80,31 @@ public class AppController {
                         .build()));
     }
 
+    /**
+     * 统一应用聊天接口（SSE）。
+     *
+     * <p>所有对话（普通聊天、代码生成、修改、构建）都通过此端点进入统一 Graph 工作流。
+     * 替代旧接口 /app/chat/gen/code。
+     */
+    @GetMapping(value = "/chat", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> chat(@RequestParam Long appId,
+                                              @RequestParam String message,
+                                              HttpServletRequest request) {
+        Flux<WorkflowStreamEvent> eventFlux = Flux.defer(() -> {
+            ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 id 错误");
+            ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "消息不能为空");
+            User loginUser = userService.getLoginUser(request);
+            return appService.chat(appId, message, loginUser);
+        }).onErrorResume(error -> Flux.just(
+                WorkflowStreamEvent.error(appId, "unknown", formatSseErrorMessage(error))));
+        return eventFlux
+                .map(this::toServerSentEvent)
+                .concatWith(Mono.just(ServerSentEvent.<String>builder()
+                        .event("done")
+                        .data("")
+                        .build()));
+    }
+
     private ServerSentEvent<String> toServerSentEvent(WorkflowStreamEvent event) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("eventId", event.eventId());
