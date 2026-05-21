@@ -6,6 +6,7 @@ import com.yupi.yuaicodemother.model.dto.app.AppAddRequest;
 import com.yupi.yuaicodemother.model.dto.app.AppQueryRequest;
 import com.yupi.yuaicodemother.model.entity.App;
 import com.yupi.yuaicodemother.model.entity.User;
+import com.yupi.yuaicodemother.model.vo.AppGenerationStatusVO;
 import com.yupi.yuaicodemother.model.vo.AppVO;
 import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import reactor.core.publisher.Flux;
@@ -33,6 +34,11 @@ public interface AppService extends IService<App> {
      * @return 流式工作流事件
      */
     Flux<WorkflowStreamEvent> chat(Long appId, String message, User loginUser);
+
+    /**
+     * 获取应用生成状态，用于进入项目时判断是读历史、订阅运行中会话，还是首次启动生成。
+     */
+    AppGenerationStatusVO getGenerationStatus(Long appId, User loginUser);
 
     /**
      * 创建应用

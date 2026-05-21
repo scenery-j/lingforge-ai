@@ -292,7 +292,14 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/loginUser'
-import { getAppVoById, deployApp as deployAppApi, deleteApp as deleteAppApi, getAppCodeFileContent, listAppCodeTree } from '@/api/appController'
+import {
+  getAppVoById,
+  deployApp as deployAppApi,
+  deleteApp as deleteAppApi,
+  getAppCodeFileContent,
+  getGenerationStatus,
+  listAppCodeTree,
+} from '@/api/appController'
 import { listAppChatHistory } from '@/api/chatHistoryController'
 import { CodeGenTypeEnum, formatCodeGenType } from '@/utils/codeGenTypes'
 import request from '@/request'
@@ -397,7 +404,9 @@ const selectedFileName = ref('')
 const loadingCodeTree = ref(false)
 const loadingCodeContent = ref(false)
 const hasLoadedInitialHistory = ref(false)
+const generationStatus = ref<API.AppGenerationStatusVO>()
 let reportSequence = 0
+let activeEventSource: EventSource | null = null
 
 const visualEditor = new VisualEditor({
   onElementSelected: (elementInfo: ElementInfo) => {
@@ -448,6 +457,9 @@ const resetPageState = () => {
   selectedFileName.value = ''
   codeTree.value = []
   hasLoadedInitialHistory.value = false
+  generationStatus.value = undefined
+  activeEventSource?.close()
+  activeEventSource = null
   visualEditor.clearSelection()
 }
 
@@ -500,6 +512,21 @@ const loadMoreHistory = async () => {
   await loadChatHistory(true)
 }
 
+const loadGenerationStatus = async () => {
+  if (!appId.value || !isOwner.value) {
+    generationStatus.value = undefined
+    return undefined
+  }
+  // 页面进入时先问后端真实生成状态，不能只用 messages.length 判断是否首次生成。
+  // 刷新会清空本地消息数组，但不会代表项目未生成或后端没有运行中会话。
+  const res = await getGenerationStatus({ appId: appId.value as any })
+  if (res.data.code === 0) {
+    generationStatus.value = res.data.data
+    return res.data.data
+  }
+  throw new Error(res.data.message || '获取应用生成状态失败')
+}
+
 const fetchAppInfo = async () => {
   const id = route.params.id as string
   if (!id) {
@@ -512,6 +539,7 @@ const fetchAppInfo = async () => {
     const res = await getAppVoById({ id: id as any })
     if (res.data.code === 0 && res.data.data) {
       appInfo.value = res.data.data
+      const status = await loadGenerationStatus()
       if (loginUserStore.loginUser?.id && !hasLoadedInitialHistory.value) {
         try {
           await loadChatHistory()
@@ -519,10 +547,21 @@ const fetchAppInfo = async () => {
           console.warn('对话历史加载失败，已忽略：', error)
         }
       }
-      if (messages.value.length >= 2) {
+      if (messages.value.length >= 2 || status?.generated || status?.historyReady) {
         updatePreview()
       }
-      if (appInfo.value.initPrompt && isOwner.value && messages.value.length === 0 && historyLoaded.value) {
+      // 三态入口规则：
+      // generated/historyReady 只读历史和代码树；running 订阅已有会话；
+      // 只有 not_started 才发送初始 prompt 启动真实生成。
+      if (status?.generating && appInfo.value.initPrompt && isOwner.value) {
+        await subscribeRunningGeneration(appInfo.value.initPrompt)
+      } else if (
+        status?.status === 'not_started'
+        && appInfo.value.initPrompt
+        && isOwner.value
+        && messages.value.length === 0
+        && historyLoaded.value
+      ) {
         await sendInitialMessage(appInfo.value.initPrompt)
       }
       if (appInfo.value.codeGenType === CodeGenTypeEnum.VUE_PROJECT && canAccessCodeWorkspace.value) {
@@ -553,6 +592,21 @@ const addMessage = (type: 'user' | 'ai', content: string, loading = false) => {
 
 const sendInitialMessage = async (prompt: string) => {
   addMessage('user', prompt)
+  const aiMessageIndex = addMessage('ai', '', true)
+  await nextTick()
+  scrollToBottom()
+  isGenerating.value = true
+  activeWorkspaceTab.value = 'code'
+  await generateCode(prompt, aiMessageIndex)
+}
+
+const subscribeRunningGeneration = async (prompt: string) => {
+  if (isGenerating.value) return
+  if (messages.value.length === 0) {
+    addMessage('user', prompt)
+  }
+  // running 状态下这里仍然连接 /app/chat，但后端会复用 app 级运行中会话：
+  // 先 replay 已发生事件，再继续推送后续事件，不会启动第二次生成。
   const aiMessageIndex = addMessage('ai', '', true)
   await nextTick()
   scrollToBottom()
@@ -777,20 +831,27 @@ const handleWorkflowEvent = async (eventName: string, payload: WorkflowEventPayl
 }
 
 const generateCode = async (userMessage: string, aiMessageIndex: number) => {
-  let eventSource: EventSource | null = null
   let streamCompleted = false
   try {
     const baseURL = request.defaults.baseURL || API_BASE_URL
     const params = new URLSearchParams({ appId: appId.value || '', message: userMessage })
     const url = `${baseURL}/app/chat?${params}`
-    eventSource = new EventSource(url, { withCredentials: true })
+    activeEventSource?.close()
+    const eventSource = new EventSource(url, { withCredentials: true })
+    activeEventSource = eventSource
     const completeStream = () => {
       if (streamCompleted) return
       streamCompleted = true
       isGenerating.value = false
       eventSource?.close()
+      if (activeEventSource === eventSource) {
+        activeEventSource = null
+      }
       setTimeout(async () => {
         await getAppSummaryAfterGeneration()
+        await loadGenerationStatus().catch((error) => {
+          console.warn('刷新生成状态失败：', error)
+        })
         updatePreview()
         await reloadCodeTree(false)
         activeWorkspaceTab.value = 'preview'
@@ -821,6 +882,9 @@ const generateCode = async (userMessage: string, aiMessageIndex: number) => {
       if (streamCompleted || !isGenerating.value) return
       handleError(new Error('SSE连接错误'), aiMessageIndex)
       eventSource?.close()
+      if (activeEventSource === eventSource) {
+        activeEventSource = null
+      }
     }
   } catch (error) {
     console.error('创建 EventSource 失败：', error)
@@ -1058,7 +1122,10 @@ watch(
   },
 )
 
-onUnmounted(() => {})
+onUnmounted(() => {
+  activeEventSource?.close()
+  activeEventSource = null
+})
 </script>
 
 <style scoped>

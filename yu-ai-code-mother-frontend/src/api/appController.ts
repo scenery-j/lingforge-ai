@@ -183,6 +183,20 @@ export async function getAppVoById(
   })
 }
 
+/** 获取应用生成状态 GET /app/generation/status */
+export async function getGenerationStatus(
+  params: API.getGenerationStatusParams,
+  options?: { [key: string]: any }
+) {
+  return request<API.BaseResponseAppGenerationStatusVO>('/app/generation/status', {
+    method: 'GET',
+    params: {
+      ...params,
+    },
+    ...(options || {}),
+  })
+}
+
 /** 此处后端没有提供注释 POST /app/good/list/page/vo */
 export async function listGoodAppVoByPage(
   body: API.AppQueryRequest,

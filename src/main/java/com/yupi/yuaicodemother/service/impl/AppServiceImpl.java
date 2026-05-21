@@ -21,8 +21,10 @@ import com.yupi.yuaicodemother.mapper.AppMapper;
 import com.yupi.yuaicodemother.model.entity.User;
 import com.yupi.yuaicodemother.model.enums.ChatHistoryMessageTypeEnum;
 import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
+import com.yupi.yuaicodemother.model.vo.AppGenerationStatusVO;
 import com.yupi.yuaicodemother.model.vo.AppVO;
 import com.yupi.yuaicodemother.model.vo.UserVO;
+import com.yupi.yuaicodemother.service.AppGenerationSessionService;
 import com.yupi.yuaicodemother.service.AppService;
 import com.yupi.yuaicodemother.service.AppFileCleanupService;
 import com.yupi.yuaicodemother.service.ChatHistoryService;
@@ -39,6 +41,7 @@ import reactor.core.publisher.Flux;
 
 import java.io.File;
 import java.io.Serializable;
+import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -73,6 +76,9 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
 
     @Resource
     private ChatHistoryService chatHistoryService;
+
+    @Resource
+    private AppGenerationSessionService appGenerationSessionService;
 
     @Resource
     private VueProjectBuilder vueProjectBuilder;
@@ -114,12 +120,26 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         if (codeGenTypeEnum == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR, "应用代码生成类型错误");
         }
-        // 5. 记录用户消息
-        chatHistoryService.addChatMessage(appId, message, ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
-        // 6. 统一进入 Graph 工作流（意图路由在 Graph 内部完成）
-        GenerationHistoryMarkdownBuilder historyBuilder = new GenerationHistoryMarkdownBuilder(app.getAppName(), message);
-        boolean compactClientOutput = shouldUseCompactClientOutput(appId, message, codeGenTypeEnum);
-        return codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum, appLongTermMemoryStore)
+        Flux<WorkflowStreamEvent> workflowFlux = createGenerationWorkflow(app, message, loginUser, codeGenTypeEnum);
+        // chat 请求先进入 app 级生成会话注册表。若同一 app 已在生成中，
+        // 这里返回已有会话的 replay 流，避免重复启动 Graph 工作流和重复写文件。
+        return appGenerationSessionService.subscribeOrStart(appId, message, codeGenTypeEnum, workflowFlux)
+                .filter(event -> event != null
+                        && (StrUtil.isNotBlank(event.displayText()) || event.payload() != null));
+    }
+
+    private Flux<WorkflowStreamEvent> createGenerationWorkflow(App app,
+                                                               String message,
+                                                               User loginUser,
+                                                               CodeGenTypeEnum codeGenTypeEnum) {
+        Long appId = app.getId();
+        return Flux.defer(() -> {
+            // 只有真实 source 被启动时才写入用户消息和最终 summary。
+            // 复用运行中会话的订阅者不会进入这个 defer，因此不会重复持久化历史。
+            chatHistoryService.addChatMessage(appId, message, ChatHistoryMessageTypeEnum.USER.getValue(), loginUser.getId());
+            GenerationHistoryMarkdownBuilder historyBuilder = new GenerationHistoryMarkdownBuilder(app.getAppName(), message);
+            boolean compactClientOutput = shouldUseCompactClientOutput(appId, message, codeGenTypeEnum);
+            return codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum, appLongTermMemoryStore)
                 .<WorkflowStreamEvent>handle((event, sink) -> {
                     WorkflowStreamEvent clientEvent = clientWorkflowEventMapper.toClientEvent(event, compactClientOutput);
                     if (clientEvent != null) {
@@ -139,8 +159,47 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
                         historyBuilder.buildFailureMessage(error.getMessage()),
                         historyBuilder.buildFailureMessage(error.getMessage()),
                         null, loginUser.getId()))
-                .filter(event -> event != null
-                        && (StrUtil.isNotBlank(event.displayText()) || event.payload() != null));
+                    .filter(event -> event != null
+                            && (StrUtil.isNotBlank(event.displayText()) || event.payload() != null));
+        });
+    }
+
+    @Override
+    public AppGenerationStatusVO getGenerationStatus(Long appId, User loginUser) {
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用 ID 错误");
+        App app = this.getById(appId);
+        ThrowUtils.throwIf(app == null, ErrorCode.NOT_FOUND_ERROR, "应用不存在");
+        if (!app.getUserId().equals(loginUser.getId())) {
+            throw new BusinessException(ErrorCode.NO_AUTH_ERROR, "无权限访问该应用");
+        }
+        boolean generating = appGenerationSessionService.isRunning(appId);
+        boolean generated = hasGeneratedFiles(app);
+        boolean historyReady = hasGenerationSummary(appId);
+        String status = generating ? "running" : (generated || historyReady ? "generated" : "not_started");
+        return AppGenerationStatusVO.builder()
+                .generating(generating)
+                .generated(generated)
+                .historyReady(historyReady)
+                .status(status)
+                .build();
+    }
+
+    private boolean hasGeneratedFiles(App app) {
+        if (app == null || app.getId() == null || StrUtil.isBlank(app.getCodeGenType())) {
+            return false;
+        }
+        Path root = Path.of(AppConstant.CODE_OUTPUT_ROOT_DIR, app.getCodeGenType() + "_" + app.getId());
+        File[] files = root.toFile().listFiles(file -> !file.isHidden()
+                && !"node_modules".equals(file.getName())
+                && !"dist".equals(file.getName()));
+        return files != null && files.length > 0;
+    }
+
+    private boolean hasGenerationSummary(Long appId) {
+        return chatHistoryService.count(QueryWrapper.create()
+                .eq("appId", appId)
+                .eq("messageType", ChatHistoryMessageTypeEnum.AI.getValue())
+                .eq("eventType", "generation_summary")) > 0;
     }
 
     private boolean shouldUseCompactClientOutput(Long appId, String message, CodeGenTypeEnum codeGenTypeEnum) {

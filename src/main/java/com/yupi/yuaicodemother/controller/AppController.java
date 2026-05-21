@@ -17,6 +17,7 @@ import com.yupi.yuaicodemother.exception.ThrowUtils;
 import com.yupi.yuaicodemother.model.dto.app.*;
 import com.yupi.yuaicodemother.model.entity.App;
 import com.yupi.yuaicodemother.model.entity.User;
+import com.yupi.yuaicodemother.model.vo.AppGenerationStatusVO;
 import com.yupi.yuaicodemother.model.vo.AppVO;
 import com.yupi.yuaicodemother.service.AppService;
 import com.yupi.yuaicodemother.service.ProjectDownloadService;
@@ -280,6 +281,17 @@ public class AppController {
         ThrowUtils.throwIf(app == null, ErrorCode.NOT_FOUND_ERROR);
         // 获取封装类（包含用户信息）
         return ResultUtils.success(appService.getAppVO(app));
+    }
+
+    /**
+     * 获取应用生成状态。
+     */
+    @GetMapping("/generation/status")
+    public BaseResponse<AppGenerationStatusVO> getGenerationStatus(@RequestParam Long appId,
+                                                                   HttpServletRequest request) {
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR);
+        User loginUser = userService.getLoginUser(request);
+        return ResultUtils.success(appService.getGenerationStatus(appId, loginUser));
     }
 
     /**

@@ -49,6 +49,13 @@ declare namespace API {
     user?: UserVO
   }
 
+  type AppGenerationStatusVO = {
+    generating?: boolean
+    generated?: boolean
+    historyReady?: boolean
+    status?: 'running' | 'generated' | 'not_started' | string
+  }
+
   type CodeFileContentVO = {
     path?: string
     name?: string
@@ -70,6 +77,12 @@ declare namespace API {
   type BaseResponseAppVO = {
     code?: number
     data?: AppVO
+    message?: string
+  }
+
+  type BaseResponseAppGenerationStatusVO = {
+    code?: number
+    data?: AppGenerationStatusVO
     message?: string
   }
 
@@ -197,6 +210,10 @@ declare namespace API {
 
   type getAppVOByIdParams = {
     id: string | number
+  }
+
+  type getGenerationStatusParams = {
+    appId: string | number
   }
 
   type getUserByIdParams = {
