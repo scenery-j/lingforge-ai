@@ -10,7 +10,7 @@ import java.util.Map;
 
 class ProjectFileOperatorTest {
 
-    private final ProjectFileOperator projectFileOperator = new ProjectFileOperator();
+    private final ProjectFileOperator projectFileOperator = new ProjectFileOperator(new ToolExecutionModeRegistry());
 
     @Test
     void writeAndReadFile() {
@@ -21,6 +21,7 @@ class ProjectFileOperatorTest {
         String readResult = projectFileOperator.readFile("src/App.vue", context);
 
         Assertions.assertTrue(writeResult.contains("文件写入成功"));
+        Assertions.assertTrue(writeResult.contains("新建文件"));
         Assertions.assertEquals("<template>Hello</template>", readResult);
     }
 

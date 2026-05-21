@@ -59,9 +59,10 @@ public class ProjectFileOperator {
             Path path = resolve(toolContext, relativeFilePath);
             Long appId = ToolContextUtils.getAppId(toolContext);
             boolean incrementalMode = toolExecutionModeRegistry.isIncrementalMode(appId);
+            boolean existedBeforeWrite = Files.exists(path);
             log.debug("准备写入文件，appId={}, path={}, incrementalMode={}, exists={}",
-                    appId, relativeFilePath, incrementalMode, Files.exists(path));
-            if (incrementalMode && Files.exists(path)) {
+                    appId, relativeFilePath, incrementalMode, existedBeforeWrite);
+            if (incrementalMode && existedBeforeWrite) {
                 return "已跳过：增量修改模式不允许使用 writeFile 覆盖已存在文件，请先 readFile 后使用 modifyFile 局部修改 - "
                         + relativeFilePath;
             }
@@ -72,7 +73,7 @@ public class ProjectFileOperator {
             Files.writeString(path, StrUtil.nullToDefault(content, ""),
                     StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING);
             log.info("成功写入文件: {}", path.toAbsolutePath());
-            return "文件写入成功: " + relativeFilePath;
+            return "文件写入成功（" + (existedBeforeWrite ? "覆盖文件" : "新建文件") + "）: " + relativeFilePath;
         } catch (Exception e) {
             return toErrorMessage("文件写入失败", relativeFilePath, e);
         }

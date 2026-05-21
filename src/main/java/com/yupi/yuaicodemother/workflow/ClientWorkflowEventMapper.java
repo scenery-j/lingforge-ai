@@ -19,6 +19,7 @@ public class ClientWorkflowEventMapper {
 
     public static final String MESSAGE_DELTA = "message_delta";
     public static final String STEP = "step";
+    public static final String STEP_DETAIL = "step_detail";
     public static final String FILE_CHANGED = "file_changed";
     public static final String DONE = "done";
     public static final String ERROR = "error";
@@ -26,6 +27,7 @@ public class ClientWorkflowEventMapper {
     private static final String NODE_GENERAL_CHAT = "general_chat";
     private static final String EVENT_STREAM_TEXT = "stream_text";
     private static final String EVENT_STEP = "chat_step";
+    private static final String EVENT_STEP_DETAIL = "step_detail";
     private static final String EVENT_BUILD_STATUS = "build_status";
     private static final String EVENT_FILE_OPERATION = "file_operation";
     private static final String EVENT_ERROR = "app_error";
@@ -38,6 +40,7 @@ public class ClientWorkflowEventMapper {
         return switch (StrUtil.blankToDefault(event.eventType(), "")) {
             case EVENT_STREAM_TEXT -> toMessageDelta(event);
             case EVENT_STEP, EVENT_BUILD_STATUS -> compactCodeOutput ? null : toStep(event);
+            case EVENT_STEP_DETAIL -> compactCodeOutput ? null : toStepDetail(event);
             case EVENT_FILE_OPERATION -> toFileChanged(event);
             case EVENT_ERROR -> toError(event);
             case EVENT_DONE -> null;
@@ -87,13 +90,27 @@ public class ClientWorkflowEventMapper {
                 .build();
     }
 
+    private WorkflowStreamEvent toStepDetail(WorkflowStreamEvent event) {
+        if (StrUtil.isBlank(event.displayText())) {
+            return null;
+        }
+        Map<String, Object> payload = new LinkedHashMap<>();
+        if (event.stepNo() != null) {
+            payload.put("stepNo", event.stepNo());
+        }
+        return clientBuilder(event, STEP_DETAIL)
+                .displayText(event.displayText())
+                .payload(payload)
+                .build();
+    }
+
     private WorkflowStreamEvent toFileChanged(WorkflowStreamEvent event) {
         Map<String, Object> payload = event.payload();
         if (payload == null || !"executed".equals(String.valueOf(payload.get("phase")))) {
             return null;
         }
         String toolName = String.valueOf(payload.getOrDefault("name", ""));
-        String action = resolveFileAction(toolName);
+        String action = resolveFileAction(toolName, payload.get("result"));
         if (action == null) {
             return null;
         }
@@ -166,11 +183,22 @@ public class ClientWorkflowEventMapper {
 
     private String resolveFileAction(String toolName) {
         return switch (toolName) {
-            case "writeFile" -> "write";
+            case "writeFile" -> null;
             case "modifyFile" -> "modify";
             case "deleteFile" -> "delete";
             default -> null;
         };
+    }
+
+    private String resolveFileAction(String toolName, Object rawResult) {
+        if (!"writeFile".equals(toolName)) {
+            return resolveFileAction(toolName);
+        }
+        String result = objectToString(rawResult);
+        if (StrUtil.contains(result, "新建文件")) {
+            return "create";
+        }
+        return "write";
     }
 
     private boolean isSuccessfulFileMutation(Object rawResult) {

@@ -1,12 +1,15 @@
 package com.yupi.yuaicodemother.workflow.node;
 
+import cn.hutool.core.util.StrUtil;
 import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.RunnableConfig;
 import com.alibaba.cloud.ai.graph.action.NodeActionWithConfig;
 import com.alibaba.cloud.ai.graph.store.StoreItem;
 import com.yupi.yuaicodemother.workflow.CodeGenWorkflowState;
+import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.Message;
+import reactor.core.publisher.Flux;
 
 import java.util.HashMap;
 import java.util.List;
@@ -42,12 +45,41 @@ public class LoadMemoryNode implements NodeActionWithConfig {
 
         log.info("LoadMemory 完成，appId={}, messagesCount={}, hasSummary={}",
                 appId, messages.size(), !projectSummary.isEmpty());
-        Map<String, Object> result = new HashMap<>(CodeGenWorkflowState.stepEvent(state, "load_memory", "加载项目上下文"));
+        String summary = String.format(
+                "已载入 %d 条对话上下文；项目摘要：%s；设计决策：%s；已知问题：%s。",
+                messages.size(),
+                projectSummary.isBlank() ? "暂无" : StrUtil.maxLength(projectSummary, 60),
+                designDecisions.isBlank() ? "暂无" : StrUtil.maxLength(designDecisions, 60),
+                knownIssues.isBlank() ? "暂无" : StrUtil.maxLength(knownIssues, 60)
+        );
+        int stepNo = CodeGenWorkflowState.currentStepNo(state) + 1;
+        WorkflowStreamEvent stepEvent = WorkflowStreamEvent.step(
+                appId,
+                state.value(CodeGenWorkflowState.CODE_GEN_TYPE, ""),
+                "load_memory",
+                stepNo,
+                "加载项目上下文",
+                Map.of()
+        );
+        Flux<Object> generationStream = Flux.just(
+                stepEvent,
+                WorkflowStreamEvent.stepDetail(
+                        appId,
+                        state.value(CodeGenWorkflowState.CODE_GEN_TYPE, ""),
+                        "load_memory",
+                        stepNo,
+                        summary
+                )
+        ).cast(Object.class);
+        Map<String, Object> result = new HashMap<>();
         result.put(CodeGenWorkflowState.USER_PREFERENCES, preferences);
         result.put(CodeGenWorkflowState.PROJECT_SUMMARY, projectSummary);
         result.put(CodeGenWorkflowState.DESIGN_DECISIONS, designDecisions);
         result.put(CodeGenWorkflowState.KNOWN_ISSUES, knownIssues);
         result.put(CodeGenWorkflowState.MESSAGES, messages);
+        result.put(CodeGenWorkflowState.CURRENT_STEP, "加载项目上下文");
+        result.put(CodeGenWorkflowState.CURRENT_STEP_NO, stepNo);
+        result.put(CodeGenWorkflowState.GENERATION_STREAM, generationStream);
         return result;
     }
 

@@ -64,10 +64,16 @@
                   <template v-for="item in message.reportItems" :key="item.id">
                     <p v-if="item.type === 'intro'" class="report-intro">{{ item.text }}</p>
                     <div v-else-if="item.type === 'step'" class="report-step">
-                      STEP {{ item.stepNo }}: {{ item.title }}
+                      <div class="report-step-title">STEP {{ item.stepNo }}: {{ item.title }}</div>
+                      <MarkdownRenderer
+                        v-if="item.detail"
+                        class="report-step-summary"
+                        :content="item.detail"
+                      />
                     </div>
                     <div v-else-if="item.type === 'file'" class="report-file">
                       <EditOutlined class="report-file-icon" />
+                      <span v-if="item.action" class="report-file-action">{{ formatFileAction(item.action) }}</span>
                       <span class="report-file-name">{{ item.fileName }}</span>
                       <span class="report-file-path">{{ item.path }}</span>
                     </div>
@@ -330,24 +336,26 @@ interface ChatMessage {
 
 type GenerationReportItem =
   | { id: string; type: 'intro'; text: string }
-  | { id: string; type: 'step'; stepNo: number; title: string }
-  | { id: string; type: 'file'; fileName: string; path: string }
+  | { id: string; type: 'step'; stepNo: number; title: string; detail?: string }
+  | { id: string; type: 'file'; fileName: string; path: string; action?: FileChangeAction }
   | { id: string; type: 'text'; text: string }
 
 type GenerationReportInput =
   | { type: 'intro'; text: string }
-  | { type: 'step'; stepNo: number; title: string }
-  | { type: 'file'; fileName: string; path: string }
+  | { type: 'step'; stepNo: number; title: string; detail?: string }
+  | { type: 'file'; fileName: string; path: string; action?: FileChangeAction }
   | { type: 'text'; text: string }
 
+type FileChangeAction = 'create' | 'write' | 'modify' | 'delete'
+
 interface WorkflowEventPayload {
-  eventType?: 'message_delta' | 'step' | 'file_changed' | 'done' | 'error'
+  eventType?: 'message_delta' | 'step' | 'step_detail' | 'file_changed' | 'done' | 'error'
   d?: string
   stepNo?: number
   payload?: {
     title?: string
     stepNo?: number
-    action?: 'write' | 'modify' | 'delete'
+    action?: FileChangeAction
     path?: string
     message?: string
   }
@@ -600,8 +608,10 @@ const appendReportItem = (index: number, item: GenerationReportInput) => {
   const messageItem = messages.value[index]
   if (!messageItem) return
   messageItem.reportItems ||= []
-  messageItem.reportItems.push({ ...item, id: `report-${Date.now()}-${reportSequence++}` } as GenerationReportItem)
+  const reportItem = { ...item, id: `report-${Date.now()}-${reportSequence++}` } as GenerationReportItem
+  messageItem.reportItems.push(reportItem)
   messageItem.loading = false
+  return reportItem
 }
 
 const ensureReportIntro = (index: number) => {
@@ -625,7 +635,9 @@ const appendStepFromEvent = (index: number, payload: WorkflowEventPayload) => {
   if (!stepNo) return
   const title = normalizeStepTitle(payload.payload?.title || payload.d || '')
   const messageItem = messages.value[index]
-  if (messageItem?.reportItems?.some((item) => item.type === 'step' && item.stepNo === stepNo && item.title === title)) {
+  const existingStep = messageItem?.reportItems?.find((item) => item.type === 'step' && item.stepNo === stepNo)
+  if (existingStep?.type === 'step') {
+    existingStep.title = title || existingStep.title
     return
   }
   appendReportItem(index, {
@@ -633,6 +645,26 @@ const appendStepFromEvent = (index: number, payload: WorkflowEventPayload) => {
     stepNo,
     title: title || '处理项目任务',
   })
+}
+
+const appendStepDetailFromEvent = (index: number, payload: WorkflowEventPayload) => {
+  const stepNo = payload.stepNo || payload.payload?.stepNo
+  const content = payload.d || ''
+  if (!stepNo || !content) return
+  const messageItem = messages.value[index]
+  const stepItem = messageItem?.reportItems?.find((item) => item.type === 'step' && item.stepNo === stepNo)
+  if (stepItem?.type !== 'step') return
+  stepItem.detail = `${stepItem.detail || ''}${content}`
+}
+
+const formatFileAction = (action: FileChangeAction) => {
+  const actionTextMap: Record<FileChangeAction, string> = {
+    create: '新建',
+    write: '写入',
+    modify: '修改',
+    delete: '删除',
+  }
+  return actionTextMap[action] || '更新'
 }
 
 const getLanguageByPath = (path: string) => {
@@ -677,7 +709,10 @@ const ensureFileInTree = (path: string) => {
 const handleFileChangedEvent = async (payload: WorkflowEventPayload, aiMessageIndex: number) => {
   const path = payload.payload?.path || payload.d
   if (!path) return
-  ensureFileInTree(path)
+  const action = payload.payload?.action || 'write'
+  if (action !== 'delete') {
+    ensureFileInTree(path)
+  }
   const fileName = path.split('/').pop() || path
   const messageItem = messages.value[aiMessageIndex]
   if (!messageItem?.reportItems?.some((item) => item.type === 'file' && item.path === path)) {
@@ -685,9 +720,24 @@ const handleFileChangedEvent = async (payload: WorkflowEventPayload, aiMessageIn
       type: 'file',
       fileName,
       path,
+      action,
     })
   }
   await reloadCodeTree(false)
+  if (action === 'delete') {
+    if (selectedFilePath.value === path) {
+      selectedFilePath.value = ''
+      selectedFileContent.value = ''
+      selectedFileLanguage.value = 'text'
+      selectedFileName.value = ''
+      const first = findFirstPreviewableFile(codeTree.value)
+      if (first?.path) {
+        await selectCodeFile(first.path)
+      }
+    }
+    return
+  }
+  await selectCodeFile(path)
 }
 
 const handleWorkflowEvent = async (eventName: string, payload: WorkflowEventPayload, aiMessageIndex: number) => {
@@ -703,6 +753,9 @@ const handleWorkflowEvent = async (eventName: string, payload: WorkflowEventPayl
     activeWorkspaceTab.value = 'code'
     ensureReportIntro(aiMessageIndex)
     appendStepFromEvent(aiMessageIndex, payload)
+  } else if (eventName === 'step_detail') {
+    activeWorkspaceTab.value = 'code'
+    appendStepDetailFromEvent(aiMessageIndex, payload)
   } else if (eventName === 'error') {
     appendReportItem(aiMessageIndex, {
       type: 'text',
@@ -753,7 +806,7 @@ const generateCode = async (userMessage: string, aiMessageIndex: number) => {
         handleError(error, aiMessageIndex)
       }
     })
-    const clientEvents = ['message_delta', 'step', 'file_changed', 'error', 'done'] as const
+    const clientEvents = ['message_delta', 'step', 'step_detail', 'file_changed', 'error', 'done'] as const
     clientEvents.forEach((eventName) => {
       eventSource?.addEventListener(eventName, async (event) => {
         if (streamCompleted) return
@@ -1147,8 +1200,32 @@ onUnmounted(() => {})
 
 .report-step {
   margin: 14px 0 10px;
+}
+
+.report-step-title {
   color: #111827;
   font-weight: 500;
+}
+
+.report-step-summary {
+  display: block;
+  margin: 4px 0 0;
+  color: #4b5563;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.report-step-summary :deep(.markdown-content) {
+  color: inherit;
+  line-height: inherit;
+}
+
+.report-step-summary :deep(.markdown-content > :first-child) {
+  margin-top: 0;
+}
+
+.report-step-summary :deep(.markdown-content > :last-child) {
+  margin-bottom: 0;
 }
 
 .report-file {
@@ -1163,6 +1240,16 @@ onUnmounted(() => {})
 .report-file-icon {
   color: #9ca3af;
   font-size: 13px;
+}
+
+.report-file-action {
+  flex: none;
+  border-radius: 4px;
+  background: #eff6ff;
+  color: #2563eb;
+  padding: 0 5px;
+  font-size: 11px;
+  line-height: 18px;
 }
 
 .report-file-name {

@@ -4,6 +4,7 @@ import cn.hutool.core.util.StrUtil;
 import com.alibaba.cloud.ai.graph.OverAllState;
 import com.alibaba.cloud.ai.graph.action.NodeAction;
 import com.yupi.yuaicodemother.workflow.CodeGenWorkflowState;
+import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.MessageType;
@@ -12,6 +13,7 @@ import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.Prompt;
+import reactor.core.publisher.Flux;
 
 import java.util.HashMap;
 import java.util.List;
@@ -43,8 +45,32 @@ public class IntentRouterNode implements NodeAction {
         String intent = route(originalPrompt, projectSummary, CodeGenWorkflowState.messages(state));
         log.info("意图路由完成，appId={}, intent={}", appId, intent);
 
-        Map<String, Object> result = new HashMap<>(CodeGenWorkflowState.stepEvent(state, "intent_router", "分析用户意图"));
+        String summary = "判定本轮意图为 " + intent + "，"
+                + (CODE_GENERATION.equals(intent) ? "将进入代码生成/修改流程。" : "将作为普通对话回复。");
+        int stepNo = CodeGenWorkflowState.currentStepNo(state) + 1;
+        WorkflowStreamEvent stepEvent = WorkflowStreamEvent.step(
+                appId,
+                state.value(CodeGenWorkflowState.CODE_GEN_TYPE, ""),
+                "intent_router",
+                stepNo,
+                "分析用户意图",
+                Map.of()
+        );
+        Flux<Object> generationStream = Flux.just(
+                stepEvent,
+                WorkflowStreamEvent.stepDetail(
+                        appId,
+                        state.value(CodeGenWorkflowState.CODE_GEN_TYPE, ""),
+                        "intent_router",
+                        stepNo,
+                        summary
+                )
+        ).cast(Object.class);
+        Map<String, Object> result = new HashMap<>();
         result.put(CodeGenWorkflowState.INTENT, intent);
+        result.put(CodeGenWorkflowState.CURRENT_STEP, "分析用户意图");
+        result.put(CodeGenWorkflowState.CURRENT_STEP_NO, stepNo);
+        result.put(CodeGenWorkflowState.GENERATION_STREAM, generationStream);
         return result;
     }
 

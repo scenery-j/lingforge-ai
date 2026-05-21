@@ -240,13 +240,15 @@ public final class CodeGenWorkflowState {
 
     public static Map<String, Object> stepEvent(OverAllState state, String node, String title) {
         int stepNo = currentStepNo(state) + 1;
+        Map<String, Object> payload = new HashMap<>();
+        payload.put("title", title);
         WorkflowStreamEvent event = WorkflowStreamEvent.step(
                 appId(state),
                 state.value(CODE_GEN_TYPE, ""),
                 node,
                 stepNo,
                 title,
-                Map.of("title", title)
+                payload
         );
         return Map.of(
                 CURRENT_STEP, title,

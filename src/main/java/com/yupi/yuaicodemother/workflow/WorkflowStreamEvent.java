@@ -64,6 +64,23 @@ public record WorkflowStreamEvent(
                 .build();
     }
 
+    public static WorkflowStreamEvent stepDetail(Long appId,
+                                                 String codeGenType,
+                                                 String node,
+                                                 Integer stepNo,
+                                                 String displayText) {
+        return builderWithDefaults("step_detail")
+                .eventType("step_detail")
+                .appId(appId)
+                .codeGenType(codeGenType)
+                .node(node)
+                .stepNo(stepNo)
+                .displayText(StrUtil.nullToDefault(displayText, ""))
+                .payload(Map.of())
+                .persistable(true)
+                .build();
+    }
+
     public static WorkflowStreamEvent text(String node, String displayText) {
         return builderWithDefaults("stream_text")
                 .eventType("stream_text")
