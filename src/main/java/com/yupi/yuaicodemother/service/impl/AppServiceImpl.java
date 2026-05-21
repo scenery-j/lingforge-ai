@@ -120,7 +120,13 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         GenerationHistoryMarkdownBuilder historyBuilder = new GenerationHistoryMarkdownBuilder(app.getAppName(), message);
         boolean compactClientOutput = shouldUseCompactClientOutput(appId, message, codeGenTypeEnum);
         return codeGenWorkflowRunner.run(appId, message, codeGenTypeEnum, appLongTermMemoryStore)
-                .doOnNext(historyBuilder::append)
+                .<WorkflowStreamEvent>handle((event, sink) -> {
+                    WorkflowStreamEvent clientEvent = clientWorkflowEventMapper.toClientEvent(event, compactClientOutput);
+                    if (clientEvent != null) {
+                        historyBuilder.append(clientEvent);
+                        sink.next(clientEvent);
+                    }
+                })
                 .doOnComplete(() -> chatHistoryService.addChatEvent(
                         appId, ChatHistoryMessageTypeEnum.AI.getValue(),
                         "generation_summary",
@@ -133,12 +139,6 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
                         historyBuilder.buildFailureMessage(error.getMessage()),
                         historyBuilder.buildFailureMessage(error.getMessage()),
                         null, loginUser.getId()))
-                .<WorkflowStreamEvent>handle((event, sink) -> {
-                    WorkflowStreamEvent clientEvent = clientWorkflowEventMapper.toClientEvent(event, compactClientOutput);
-                    if (clientEvent != null) {
-                        sink.next(clientEvent);
-                    }
-                })
                 .filter(event -> event != null
                         && (StrUtil.isNotBlank(event.displayText()) || event.payload() != null));
     }
@@ -156,9 +156,11 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         return historyCount > 0;
     }
 
-    private static final class GenerationHistoryMarkdownBuilder {
+    static final class GenerationHistoryMarkdownBuilder {
 
         private final StringBuilder markdown = new StringBuilder();
+        private final Map<Integer, StepRecord> steps = new java.util.LinkedHashMap<>();
+        private final List<FileChangeRecord> fileChanges = new ArrayList<>();
         private final String userMessage;
         private String lastAssistantText = "";
         private boolean hasError;
@@ -172,23 +174,39 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         }
 
         private void append(WorkflowStreamEvent event) {
-            if (event == null || !event.persistable()) {
+            if (event == null) {
                 return;
             }
             if ("app_error".equals(event.eventType())) {
                 hasError = true;
             }
+            String eventType = StrUtil.blankToDefault(event.eventType(), "");
+            if (ClientWorkflowEventMapper.STEP_DETAIL.equals(eventType)) {
+                String detailContent = StrUtil.nullToDefault(event.displayText(), "");
+                if (detailContent.isEmpty()) {
+                    return;
+                }
+                appendStepDetail(event, detailContent);
+                return;
+            }
             String content = StrUtil.trim(event.displayText());
             if (StrUtil.isBlank(content)) {
                 return;
             }
-            if ("stream_text".equals(event.eventType())) {
-                lastAssistantText = content;
+            switch (eventType) {
+                case ClientWorkflowEventMapper.MESSAGE_DELTA -> lastAssistantText = content;
+                case ClientWorkflowEventMapper.STEP -> appendStep(event, content);
+                case ClientWorkflowEventMapper.FILE_CHANGED -> appendFileChange(event, content);
+                case ClientWorkflowEventMapper.ERROR -> {
+                    hasError = true;
+                    markdown.append("## 生成失败\n\n").append(content).append("\n\n");
+                }
+                default -> {
+                    if (!"done".equals(event.eventType())) {
+                        markdown.append(content).append("\n\n");
+                    }
+                }
             }
-            if ("generation_done".equals(event.eventType())) {
-                return;
-            }
-            markdown.append(content).append("\n\n");
         }
 
         private String buildSuccessMessage() {
@@ -202,7 +220,7 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
             builder.append("## 本轮需求\n\n")
                     .append(userMessage)
                     .append("\n\n")
-                    .append(markdown)
+                    .append(buildProcessMarkdown())
                     .append("## 生成完成\n\n本次生成流程已结束。");
             return builder.toString();
         }
@@ -215,10 +233,169 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
             builder.append("## 本轮需求\n\n")
                     .append(userMessage)
                     .append("\n\n")
-                    .append(markdown)
+                    .append(buildProcessMarkdown())
                     .append("## 生成失败\n\n")
                     .append(StrUtil.blankToDefault(errorMessage, "生成过程中出现未知错误。"));
             return builder.toString();
+        }
+
+        private void appendStep(WorkflowStreamEvent event, String fallbackTitle) {
+            Object titleValue = event.payload() == null ? null : event.payload().get("title");
+            String title = StrUtil.blankToDefault(titleValue == null ? null : String.valueOf(titleValue), fallbackTitle);
+            if (event.stepNo() == null) {
+                markdown.append("### ").append(title).append("\n\n");
+                return;
+            }
+            steps.computeIfAbsent(event.stepNo(), stepNo -> new StepRecord(stepNo, title))
+                    .title = title;
+        }
+
+        private void appendStepDetail(WorkflowStreamEvent event, String content) {
+            if (event.stepNo() == null) {
+                markdown.append(content).append("\n\n");
+                return;
+            }
+            StepRecord step = steps.computeIfAbsent(event.stepNo(), stepNo -> new StepRecord(stepNo, ""));
+            step.detail.append(content);
+        }
+
+        private void appendFileChange(WorkflowStreamEvent event, String fallbackPath) {
+            String action = event.payload() == null ? "" : String.valueOf(event.payload().getOrDefault("action", ""));
+            String path = event.payload() == null ? fallbackPath : String.valueOf(event.payload().getOrDefault("path", fallbackPath));
+            if (StrUtil.isBlank(path)) {
+                return;
+            }
+            fileChanges.add(new FileChangeRecord(action, path));
+        }
+
+        private String formatFileAction(String action) {
+            return switch (StrUtil.blankToDefault(action, "")) {
+                case "create" -> "新建";
+                case "modify" -> "修改";
+                case "delete" -> "删除";
+                default -> "写入";
+            };
+        }
+
+        private String buildProcessMarkdown() {
+            StringBuilder builder = new StringBuilder(markdown);
+            steps.values().forEach(step -> {
+                builder.append("### STEP ")
+                        .append(step.stepNo)
+                        .append(": ")
+                        .append(StrUtil.blankToDefault(step.title, "处理项目任务"))
+                        .append("\n\n");
+                String detail = normalizeMarkdownDetail(step.detail.toString());
+                if (StrUtil.isNotBlank(detail)) {
+                    builder.append(detail).append("\n\n");
+                }
+            });
+            fileChanges.forEach(fileChange -> builder.append("- ")
+                    .append(formatFileAction(fileChange.action))
+                    .append(" `")
+                    .append(fileChange.path)
+                    .append("`\n\n"));
+            return builder.toString();
+        }
+
+        private String normalizeMarkdownDetail(String content) {
+            if (StrUtil.isBlank(content)) {
+                return "";
+            }
+            StringBuilder result = new StringBuilder();
+            StringBuilder paragraph = new StringBuilder();
+            boolean inFence = false;
+            for (String rawLine : preprocessMarkdownDetail(content).split("\\R")) {
+                String line = rawLine.trim();
+                if (line.isEmpty()) {
+                    continue;
+                }
+                if (line.startsWith("```")) {
+                    flushHistoryParagraph(result, paragraph);
+                    inFence = !inFence;
+                    result.append(line).append('\n');
+                    continue;
+                }
+                if (inFence) {
+                    result.append(rawLine).append('\n');
+                    continue;
+                }
+                line = normalizeMarkdownHeading(line);
+                if (line.matches("^#{1,6}\\s+.*")) {
+                    flushHistoryParagraph(result, paragraph);
+                    result.append(line).append("\n\n");
+                    continue;
+                }
+                if (isHistoryMarkdownBlockLine(line)) {
+                    flushHistoryParagraph(result, paragraph);
+                    result.append(normalizeMarkdownBlockLine(line)).append("\n\n");
+                    continue;
+                }
+                paragraph.append(line);
+            }
+            flushHistoryParagraph(result, paragraph);
+            return result.toString().replaceAll("\\n{3,}", "\n\n").trim();
+        }
+
+        private String preprocessMarkdownDetail(String content) {
+            return content
+                    .replace("\r\n", "\n")
+                    .replace('\r', '\n')
+                    .replaceAll("(#{1,6})(?!#)\\s*(" + knownHistoryHeadingAlternatives() + ")", "\n$1 $2\n")
+                    .replaceAll("([。！？；;：:])\\s*([-*+])\\s*(?=\\S)", "$1\n$2 ")
+                    .replaceAll("(?m)^\\s*([-*+])\\s*(?=\\S)", "$1 ")
+                    .replaceAll("(?m)^\\s*(\\d+\\.)\\s*(?=\\S)", "$1 ")
+                    .replaceAll("(?m)^\\s*\\|\\s*", "| ");
+        }
+
+        private String knownHistoryHeadingAlternatives() {
+            return "需求理解|功能点拆解|影响范围|注意事项|技术方案|整体思路|组件树|路由设计|数据流|文件清单|实现步骤|构建结果|检查结果";
+        }
+
+        private void flushHistoryParagraph(StringBuilder result, StringBuilder paragraph) {
+            if (paragraph.isEmpty()) {
+                return;
+            }
+            result.append(paragraph.toString().replaceAll("\\s+", " ").trim()).append("\n\n");
+            paragraph.setLength(0);
+        }
+
+        private String normalizeMarkdownHeading(String line) {
+            if (line.matches("^#{1,6}\\s+.*")) {
+                return line;
+            }
+            java.util.regex.Matcher splitHeadingMatcher = java.util.regex.Pattern
+                    .compile("^(#(?:\\s+#){1,5})\\s*(.*)$")
+                    .matcher(line);
+            if (splitHeadingMatcher.matches()) {
+                return splitHeadingMatcher.group(1).replace(" ", "") + " " + splitHeadingMatcher.group(2);
+            }
+            return line.replaceAll("^(#{1,6})(\\S)", "$1 $2");
+        }
+
+        private String normalizeMarkdownBlockLine(String line) {
+            return line
+                    .replaceAll("^([-*+])\\s*(\\S)", "$1 $2")
+                    .replaceAll("^(\\d+\\.)\\s*(\\S)", "$1 $2");
+        }
+
+        private boolean isHistoryMarkdownBlockLine(String line) {
+            return line.matches("^([-*+]\\s+|\\d+\\.\\s+|>\\s+|\\|.*\\|).*")
+                    || line.matches("^(-{3,}|\\*{3,}|_{3,})$");
+        }
+
+        private static final class StepRecord {
+            private final int stepNo;
+            private String title;
+            private final StringBuilder detail = new StringBuilder();
+
+            private StepRecord(int stepNo, String title) {
+                this.stepNo = stepNo;
+                this.title = title;
+            }
+        }
+
+        private record FileChangeRecord(String action, String path) {
         }
     }
 
