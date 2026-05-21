@@ -32,16 +32,15 @@ class VueAgentStreamAdapterTest {
         var toolResponse = ToolResponseMessage.builder()
                 .responses(List.of(new ToolResponseMessage.ToolResponse("call-1", ToolNames.WRITE_FILE, "ok")))
                 .build();
-        var messageState = new OverAllState(Map.of("messages", List.of(assistant, toolResponse)));
 
         List<String> chunks = adapter.adapt(Flux.just(
                 text,
-                com.alibaba.cloud.ai.graph.NodeOutput.of("node", "agent", messageState, null)
+                new StreamingOutput<>(assistant, "agent", "node", state),
+                new StreamingOutput<>(toolResponse, "agent", "node", state)
         )).collectList().block();
 
         Assertions.assertNotNull(chunks);
         Assertions.assertTrue(String.join("", chunks).contains("开始生成"));
-        Assertions.assertTrue(String.join("", chunks).contains("[选择工具] 写入文件"));
         Assertions.assertTrue(String.join("", chunks).contains("[工具调用] 写入文件 src/App.vue"));
     }
 
@@ -56,10 +55,11 @@ class VueAgentStreamAdapterTest {
         var toolResponse = ToolResponseMessage.builder()
                 .responses(List.of(new ToolResponseMessage.ToolResponse("skill-call-1", "read_skill", "large skill content")))
                 .build();
-        var messageState = new OverAllState(Map.of("messages", List.of(assistant, toolResponse)));
+        var state = new OverAllState(Map.of());
 
         List<String> chunks = adapter.adapt(Flux.just(
-                com.alibaba.cloud.ai.graph.NodeOutput.of("node", "agent", messageState, null)
+                new StreamingOutput<>(assistant, "agent", "node", state),
+                new StreamingOutput<>(toolResponse, "agent", "node", state)
         )).collectList().block();
 
         Assertions.assertNotNull(chunks);

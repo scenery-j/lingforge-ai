@@ -47,7 +47,7 @@ class CodeGenWorkflowRunnerTest {
                 .block();
 
         Assertions.assertNotNull(chunks);
-        Assertions.assertTrue(chunks.stream().anyMatch("chunk"::equals));
+        Assertions.assertTrue(chunks.stream().anyMatch(event -> "chunk".equals(event.displayText())));
     }
 
 }

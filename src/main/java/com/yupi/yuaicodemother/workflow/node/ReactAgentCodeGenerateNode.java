@@ -69,6 +69,8 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
                 ))));
         Map<String, Object> result = new HashMap<>();
         result.put(CodeGenWorkflowState.GENERATED_CODE_DIR, generatedCodeDir);
+        result.put(CodeGenWorkflowState.BUILD_SUCCESS, true);
+        result.put(CodeGenWorkflowState.BUILD_ERROR_MESSAGE, "");
         result.put(CodeGenWorkflowState.CURRENT_STEP, "ReactAgent 代码生成");
         result.put(CodeGenWorkflowState.CURRENT_STEP_NO, CodeGenWorkflowState.currentStepNo(state) + 1);
         result.put(CodeGenWorkflowState.GENERATION_STREAM, generationStream);

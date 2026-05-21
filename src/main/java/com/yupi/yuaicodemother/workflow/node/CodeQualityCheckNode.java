@@ -42,9 +42,11 @@ public class CodeQualityCheckNode implements NodeAction {
         Map<String, Object> nodeResult = new HashMap<>(CodeGenWorkflowState.stepEvent(state, "code_quality_check", "检查生成结果"));
         nodeResult.put(CodeGenWorkflowState.QUALITY_RESULT, result);
         nodeResult.put(CodeGenWorkflowState.RETRY_COUNT, retryCount);
-        nodeResult.put(CodeGenWorkflowState.LAST_FAILURE_STAGE, failureStage);
-        nodeResult.put(CodeGenWorkflowState.LAST_FAILURE_FINGERPRINT, failureFingerprint);
-        nodeResult.put(CodeGenWorkflowState.SAME_FAILURE_COUNT, sameFailureCount);
+        if (!result.passed()) {
+            nodeResult.put(CodeGenWorkflowState.LAST_FAILURE_STAGE, failureStage);
+            nodeResult.put(CodeGenWorkflowState.LAST_FAILURE_FINGERPRINT, failureFingerprint);
+            nodeResult.put(CodeGenWorkflowState.SAME_FAILURE_COUNT, sameFailureCount);
+        }
         return nodeResult;
     }
 
