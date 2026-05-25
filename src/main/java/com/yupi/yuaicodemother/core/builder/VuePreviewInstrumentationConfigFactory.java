@@ -58,60 +58,110 @@ public class VuePreviewInstrumentationConfigFactory {
                 const loaded = await loadConfigFromFile({ command: 'build', mode: 'production' }, userConfigPath, projectRoot);
                 const userConfig = loaded?.config || {};
 
-                // 根据源码字符串偏移量计算 1-based 行号。data-loc 的行号必须来自原始
-                // .vue 文件，后端才能用 readFileRange 读取对应文件附近源码。
-                function lineOf(source, index) {
-                  return source.slice(0, index).split(/\\r\\n|\\r|\\n/).length;
-                }
-
                 // 产物里只暴露相对路径，例如 src/views/LoginPage.vue，不暴露本机绝对路径。
                 function relativeId(id) {
                   return path.relative(projectRoot, id).split(path.sep).join('/');
                 }
 
-                // 只给真实 DOM 标签注入 data-loc。template/slot 等不是最终 DOM；
-                // component、transition、teleport 等是 Vue 内置抽象节点；包含 '-' 的标签
-                // 按自定义组件/自定义元素处理，避免把源码位置挂在非普通 DOM 组件入口上。
-                function shouldInstrumentTag(tagName) {
-                  return !tagName.includes('-') && !['template', 'slot', 'script', 'style', 'component', 'transition', 'keep-alive', 'teleport'].includes(tagName);
+                function requireFromProject(specifier, fallbackPackageNames = []) {
+                  const errors = [];
+                  const loadWith = (moduleRequire) => {
+                    try {
+                      return moduleRequire(specifier);
+                    } catch (error) {
+                      errors.push(error);
+                      return null;
+                    }
+                  };
+                  const direct = loadWith(require);
+                  if (direct) {
+                    return direct;
+                  }
+                  // npm/pnpm/yarn 的依赖铺设方式可能不同。如果编译器包不是项目顶层依赖，
+                  // 就沿着 @vitejs/plugin-vue、@vue/compiler-sfc 等已安装包的位置继续解析。
+                  for (const packageName of fallbackPackageNames) {
+                    try {
+                      const packageJsonPath = require.resolve(`${packageName}/package.json`);
+                      const packageRequire = createRequire(packageJsonPath);
+                      const resolved = loadWith(packageRequire);
+                      if (resolved) {
+                        return resolved;
+                      }
+                    } catch (error) {
+                      errors.push(error);
+                    }
+                  }
+                  throw new Error(`无法从生成项目依赖中加载 ${specifier}: ${errors.map((error) => error.message).join('; ')}`);
                 }
 
-                function injectDataLocInTemplate(templateSource, source, id, sourceOffset) {
+                // 预览埋点直接复用 Vue 官方编译器解析 SFC 和 template AST，避免用正则/自写
+                // HTML 扫描器猜测模板结构。这样 Vue 指令、插值、属性表达式、多行属性等语法
+                // 都交给与 @vitejs/plugin-vue 同源的解析器处理。
+                const { parse: parseSfc } = requireFromProject('@vue/compiler-sfc', ['@vitejs/plugin-vue']);
+                const { parse: parseTemplate, NodeTypes, ElementTypes } = requireFromProject('@vue/compiler-dom', ['@vue/compiler-sfc', '@vitejs/plugin-vue']);
+                const MagicStringModule = requireFromProject('magic-string', ['@vue/compiler-sfc', 'vite']);
+                const MagicString = MagicStringModule.default || MagicStringModule;
+
+                function shouldInstrumentElement(node) {
+                  return node.type === NodeTypes.ELEMENT
+                    && node.tagType === ElementTypes.ELEMENT
+                    && !['script', 'style'].includes(node.tag.toLowerCase());
+                }
+
+                function hasDataLoc(node) {
+                  return node.props.some((prop) => prop.type === NodeTypes.ATTRIBUTE && prop.name === 'data-loc');
+                }
+
+                function walkTemplateAst(node, visitor) {
+                  visitor(node);
+                  for (const child of node.children || []) {
+                    walkTemplateAst(child, visitor);
+                  }
+                }
+
+                function dataLocInsertOffset(node) {
+                  // Vue compiler-dom 已经解析出了每个属性/指令的精确 loc。插入位置直接
+                  // 取最后一个属性的结束 offset；没有属性时插到标签名后面。这样完全不需要
+                  // 再扫描起始标签，也不会被 v-if="count > 0" 里的 > 干扰。
+                  if (node.props.length > 0) {
+                    return Math.max(...node.props.map((prop) => prop.loc.end.offset));
+                  }
+                  return node.loc.start.offset + 1 + node.tag.length;
+                }
+
+                function injectDataLocInTemplate(templateSource, id, templateStartLine) {
                   const relativePath = relativeId(id);
-                  // 这里在 @vitejs/plugin-vue 编译前处理 SFC template 的原始文本。
-                  // 它不是完整 HTML 解析器，但足够覆盖 AI 生成 Vue 页面里的普通起始标签；
-                  // 同时保留“已有 data-loc 不重复注入”的幂等性。
-                  return templateSource.replace(/<([a-z][\\w-]*)(\\s[^<>]*)?>/gi, (match, tagName, rawAttrs = '', offset) => {
-                    const lowerTagName = tagName.toLowerCase();
-                    if (!shouldInstrumentTag(lowerTagName) || /\\sdata-loc\\s*=/.test(rawAttrs)) {
-                      return match;
+                  const ast = parseTemplate(templateSource, { comments: false });
+                  const magic = new MagicString(templateSource);
+                  walkTemplateAst(ast, (node) => {
+                    if (!shouldInstrumentElement(node) || hasDataLoc(node)) {
+                      return;
                     }
-                    const loc = `${relativePath}:${lineOf(source, sourceOffset + offset)}`;
-                    // 自闭合标签要把 data-loc 插到 / 之前：
-                    // <img /> => <img data-loc="src/App.vue:3" />
-                    // 否则会生成 <img / data-loc="..."> 这样的非法模板。
-                    const selfClosing = /\\/\\s*$/.test(rawAttrs);
-                    const attrs = selfClosing ? rawAttrs.replace(/\\/\\s*$/, '').trimEnd() : rawAttrs;
-                    return `<${tagName}${attrs || ''} data-loc="${loc}"${selfClosing ? ' /' : ''}>`;
+                    const insertOffset = dataLocInsertOffset(node);
+                    const loc = `${relativePath}:${templateStartLine + node.loc.start.line - 1}`;
+                    magic.appendLeft(insertOffset, ` data-loc="${loc}"`);
                   });
+                  return magic.toString();
                 }
 
                 function injectDataLoc(source, id) {
-                  // 只截取 <template>...</template> 中间的内容进行注入，script/style 保持原样。
-                  // 如果 SFC 没有 template 或 template 不完整，就直接返回原文，让 Vite 自己报错或继续处理。
-                  const templateOpen = source.match(/<template(?:\\s[^>]*)?>/i);
-                  if (!templateOpen || templateOpen.index == null) {
+                  const { descriptor } = parseSfc(source, { filename: relativeId(id) });
+                  if (!descriptor.template) {
                     return source;
                   }
-                  const contentStart = templateOpen.index + templateOpen[0].length;
-                  const closeIndex = source.indexOf('</template>', contentStart);
-                  if (closeIndex < 0) {
+                  // 非 HTML template（例如 pug）不是 Vue compiler-dom 的解析输入，
+                  // 第一阶段直接跳过，交给原项目构建流程处理，避免预览埋点制造额外失败。
+                  if (descriptor.template.lang && descriptor.template.lang !== 'html') {
                     return source;
                   }
-                  const before = source.slice(0, contentStart);
-                  const templateContent = source.slice(contentStart, closeIndex);
-                  const after = source.slice(closeIndex);
-                  return before + injectDataLocInTemplate(templateContent, source, id, contentStart) + after;
+                  const template = descriptor.template;
+                  const magic = new MagicString(source);
+                  magic.overwrite(
+                    template.loc.start.offset,
+                    template.loc.end.offset,
+                    injectDataLocInTemplate(template.content, id, template.loc.start.line)
+                  );
+                  return magic.toString();
                 }
 
                 function previewDataLocPlugin() {

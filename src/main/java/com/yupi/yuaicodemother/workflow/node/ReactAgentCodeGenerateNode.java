@@ -60,6 +60,20 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
                         Flux.just(startEvent),
                         aiCodeGeneratorFacade.generateAndSaveCodeEventStream(userMessage, codeGenType, appId, incrementalMode)
                                 .doOnNext(event -> appendAiMessage(aiMessageBuilder, event))
+                                .onErrorResume(error -> {
+                                    String message = "AI 生成流中断，继续检查已生成文件并尝试构建修复：" + simplifyError(error);
+                                    log.warn("工作流代码生成流中断，将继续进入质量/构建检查，runId={}, appId={}, error={}",
+                                            runId, appId, simplifyError(error), error);
+                                    aiMessageBuilder.append(message).append("\n\n");
+                                    return Flux.just(WorkflowStreamEvent.warning(
+                                            appId,
+                                            codeGenType.getValue(),
+                                            "code_generator",
+                                            CodeGenWorkflowState.currentStepNo(state) + 1,
+                                            message,
+                                            Map.of("error", simplifyError(error), "continueToBuild", true)
+                                    ));
+                                })
                                 .cast(Object.class)
                 )
                 .doOnComplete(() -> log.info("工作流代码生成完成，runId={}, generatedCodeDir={}", runId, generatedCodeDir))
@@ -218,5 +232,12 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
             return text;
         }
         return text.substring(text.length() - maxLength);
+    }
+
+    private String simplifyError(Throwable error) {
+        if (error == null || StrUtil.isBlank(error.getMessage())) {
+            return "未知错误";
+        }
+        return error.getMessage();
     }
 }

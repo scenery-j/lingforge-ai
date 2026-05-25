@@ -127,6 +127,24 @@ public record WorkflowStreamEvent(
                 .build();
     }
 
+    public static WorkflowStreamEvent warning(Long appId,
+                                              String codeGenType,
+                                              String node,
+                                              Integer stepNo,
+                                              String message,
+                                              Map<String, Object> payload) {
+        return builderWithDefaults("generation_warning")
+                .eventType("generation_warning")
+                .appId(appId)
+                .codeGenType(codeGenType)
+                .node(node)
+                .stepNo(stepNo)
+                .displayText("\n\n[生成告警] " + StrUtil.blankToDefault(message, "生成过程异常，继续检查已生成文件") + "\n\n")
+                .payload(payload == null ? Map.of() : payload)
+                .persistable(true)
+                .build();
+    }
+
     public static WorkflowStreamEvent done(Long appId, String codeGenType) {
         return builderWithDefaults("generation_done")
                 .eventType("generation_done")

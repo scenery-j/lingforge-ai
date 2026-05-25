@@ -4,6 +4,7 @@ import com.alibaba.cloud.ai.graph.OverAllState;
 import com.yupi.yuaicodemother.core.AiCodeGeneratorFacade;
 import com.yupi.yuaicodemother.model.enums.CodeGenTypeEnum;
 import com.yupi.yuaicodemother.workflow.CodeGenWorkflowState;
+import com.yupi.yuaicodemother.workflow.WorkflowStreamEvent;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Flux;
@@ -40,6 +41,35 @@ class ReactAgentCodeGenerateNodeTest {
         Assertions.assertFalse(result.containsKey(CodeGenWorkflowState.LAST_FAILURE_STAGE));
         Assertions.assertFalse(result.containsKey(CodeGenWorkflowState.LAST_FAILURE_FINGERPRINT));
         Assertions.assertFalse(result.containsKey(CodeGenWorkflowState.SAME_FAILURE_COUNT));
+    }
+
+    @Test
+    void shouldContinueWorkflowWhenGenerationStreamFailsAfterPartialFilesWritten() {
+        AiCodeGeneratorFacade facade = mock(AiCodeGeneratorFacade.class);
+        when(facade.generateAndSaveCodeEventStream(any(), any(), anyLong(), anyBoolean()))
+                .thenReturn(Flux.concat(
+                        Flux.just(WorkflowStreamEvent.fileOperation(
+                                1L,
+                                CodeGenTypeEnum.VUE_PROJECT.getValue(),
+                                "write_file",
+                                "已写入 src/main.js",
+                                Map.of("filePath", "src/main.js")
+                        )),
+                        Flux.error(new RuntimeException("Connection prematurely closed BEFORE response"))
+                ));
+        ReactAgentCodeGenerateNode node = new ReactAgentCodeGenerateNode(facade);
+
+        Map<String, Object> result = node.apply(new OverAllState(baseState()));
+        @SuppressWarnings("unchecked")
+        Flux<Object> generationStream = (Flux<Object>) result.get(CodeGenWorkflowState.GENERATION_STREAM);
+        List<Object> events = generationStream.collectList().block();
+
+        Assertions.assertNotNull(events);
+        Assertions.assertFalse(events.isEmpty());
+        Assertions.assertTrue(events.stream()
+                .filter(WorkflowStreamEvent.class::isInstance)
+                .map(WorkflowStreamEvent.class::cast)
+                .anyMatch(event -> "generation_warning".equals(event.eventType())));
     }
 
     private Map<String, Object> baseState() {
