@@ -3,12 +3,27 @@
  * 负责管理iframe内的可视化编辑功能
  */
 export interface ElementInfo {
+  sourceLoc?: string
   tagName: string
   id: string
   className: string
   textContent: string
   selector: string
   pagePath: string
+  computedStyle?: {
+    color?: string
+    backgroundColor?: string
+    fontSize?: string
+    fontWeight?: string
+    fontFamily?: string
+    textAlign?: string
+    display?: string
+    opacity?: string
+    margin?: string
+    padding?: string
+    width?: string
+    height?: string
+  }
   rect: {
     top: number
     left: number
@@ -262,6 +277,8 @@ export class VisualEditor {
         // 获取元素信息
         function getElementInfo(element) {
           const rect = element.getBoundingClientRect();
+          const style = window.getComputedStyle(element);
+          const className = typeof element.className === 'string' ? element.className : (element.getAttribute('class') || '');
           // 获取 HTML 文件名后面的部分（查询参数和锚点）
           let pagePath = window.location.search + window.location.hash;
           // 如果没有查询参数和锚点，则显示为空
@@ -270,12 +287,27 @@ export class VisualEditor {
           }
 
           return {
+            sourceLoc: element.getAttribute('data-loc') || '',
             tagName: element.tagName,
             id: element.id,
-            className: element.className,
+            className: className,
             textContent: element.textContent?.trim().substring(0, 100) || '',
             selector: generateSelector(element),
             pagePath: pagePath,
+            computedStyle: {
+              color: style.color,
+              backgroundColor: style.backgroundColor,
+              fontSize: style.fontSize,
+              fontWeight: style.fontWeight,
+              fontFamily: style.fontFamily,
+              textAlign: style.textAlign,
+              display: style.display,
+              opacity: style.opacity,
+              margin: style.margin,
+              padding: style.padding,
+              width: style.width,
+              height: style.height
+            },
             rect: {
               top: rect.top,
               left: rect.left,

@@ -217,6 +217,8 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
 
     static final class GenerationHistoryMarkdownBuilder {
 
+        private static final String NODE_GENERAL_CHAT = "general_chat";
+
         private final StringBuilder markdown = new StringBuilder();
         private final Map<Integer, StepRecord> steps = new java.util.LinkedHashMap<>();
         private final List<FileChangeRecord> fileChanges = new ArrayList<>();
@@ -253,7 +255,11 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
                 return;
             }
             switch (eventType) {
-                case ClientWorkflowEventMapper.MESSAGE_DELTA -> lastAssistantText = content;
+                case ClientWorkflowEventMapper.MESSAGE_DELTA -> {
+                    if (NODE_GENERAL_CHAT.equals(event.node())) {
+                        lastAssistantText = content;
+                    }
+                }
                 case ClientWorkflowEventMapper.STEP -> appendStep(event, content);
                 case ClientWorkflowEventMapper.FILE_CHANGED -> appendFileChange(event, content);
                 case ClientWorkflowEventMapper.ERROR -> {

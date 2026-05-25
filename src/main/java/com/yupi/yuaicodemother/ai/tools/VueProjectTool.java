@@ -27,6 +27,10 @@ public interface VueProjectTool {
      */
     String formatToolResponse(ToolResponseMessage.ToolResponse toolResponse, JSONObject arguments);
 
+    default boolean displayable() {
+        return true;
+    }
+
     default String formatSinglePath(String path) {
         return String.format("[工具调用] %s %s", displayName(), path);
     }

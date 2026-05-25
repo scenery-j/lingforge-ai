@@ -38,4 +38,20 @@ class ProjectFileOperatorTest {
         Assertions.assertTrue(result.contains("不允许删除重要文件"));
         Assertions.assertTrue(Files.exists(packageJson));
     }
+
+    @Test
+    void readFileRangeReturnsBoundedLines() throws Exception {
+        long appId = System.nanoTime();
+        Path page = ToolFileResolver.resolveInProject(appId, "src/pages/Home.vue");
+        Files.createDirectories(page.getParent());
+        Files.writeString(page, String.join("\n", "line1", "line2", "line3", "line4", "line5"));
+
+        ToolContext context = new ToolContext(Map.of(ToolContextUtils.APP_ID_KEY, appId));
+        String result = projectFileOperator.readFileRange("src/pages/Home.vue", 2, 4, context);
+
+        Assertions.assertTrue(result.contains("2: line2"));
+        Assertions.assertTrue(result.contains("4: line4"));
+        Assertions.assertFalse(result.contains("1: line1"));
+        Assertions.assertFalse(result.contains("5: line5"));
+    }
 }

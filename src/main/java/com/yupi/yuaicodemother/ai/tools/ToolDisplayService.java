@@ -26,6 +26,7 @@ public class ToolDisplayService {
 
     public ToolDisplayService(List<VueProjectTool> vueProjectTools) {
         this.toolMap = vueProjectTools.stream()
+                .filter(VueProjectTool::displayable)
                 .collect(Collectors.toUnmodifiableMap(VueProjectTool::toolName, Function.identity()));
     }
 

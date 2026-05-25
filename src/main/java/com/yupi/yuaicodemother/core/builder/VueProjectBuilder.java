@@ -6,6 +6,8 @@ import org.springframework.stereotype.Component;
 
 import java.io.File;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 
@@ -18,6 +20,18 @@ import java.util.concurrent.TimeUnit;
 @Slf4j
 @Component
 public class VueProjectBuilder {
+
+    public static final String PREVIEW_INSTRUMENTATION_MARKER = ".preview-instrumented";
+
+    private final VuePreviewInstrumentationConfigFactory previewInstrumentationConfigFactory;
+
+    public VueProjectBuilder() {
+        this(new VuePreviewInstrumentationConfigFactory());
+    }
+
+    public VueProjectBuilder(VuePreviewInstrumentationConfigFactory previewInstrumentationConfigFactory) {
+        this.previewInstrumentationConfigFactory = previewInstrumentationConfigFactory;
+    }
 
     /**
      * 构建结果使用结构化对象返回，调用方可以把失败原因展示到 SSE 或接口错误中。
@@ -82,48 +96,78 @@ public class VueProjectBuilder {
             log.error(message);
             return new BuildResult(false, message);
         }
-        File distDir = new File(projectDir, "dist");
+        Path projectDirPath = projectDir.toPath();
+        Path distDir = projectDirPath.resolve("dist");
         if (reuseDist && isDistReusable(projectDir, distDir)) {
-            log.info("复用已存在的 Vue 项目构建产物：{}", distDir.getAbsolutePath());
-            return new BuildResult(true, "Vue 项目构建产物已存在，已复用");
+            return reuseExistingDist(distDir);
         }
         log.info("开始构建 Vue 项目：{}", projectPath);
         // 执行 npm install
-        BuildResult installResult = executeNpmInstall(projectDir);
+        BuildResult installResult = executeNpmInstall(projectDirPath);
         if (!installResult.success()) {
             log.error("npm install 执行失败：{}", projectPath);
             return installResult;
         }
         // 执行 npm run build
-        BuildResult buildResult = executeNpmBuild(projectDir);
+        boolean previewInstrumentation = !reuseDist;
+        BuildResult buildResult = executeNpmBuild(projectDirPath, previewInstrumentation);
         if (!buildResult.success()) {
             log.error("npm run build 执行失败：{}", projectPath);
             return buildResult;
         }
         // 验证 dist 目录是否生成
-        if (!distDir.exists() || !distDir.isDirectory()) {
+        if (!Files.exists(distDir) || !Files.isDirectory(distDir)) {
             String message = "构建完成但 dist 目录未生成：" + projectPath;
             log.error(message);
             return new BuildResult(false, message);
+        }
+        if (previewInstrumentation) {
+            markPreviewInstrumented(distDir);
+        } else {
+            removePreviewInstrumentationMarker(distDir);
         }
         log.info("Vue 项目构建成功，dist 目录：{}", projectPath);
         return new BuildResult(true, "Vue 项目构建成功，预览已准备就绪");
     }
 
+    protected BuildResult reuseExistingDist(Path distDir) {
+        log.info("复用已存在的 Vue 项目构建产物：{}", distDir.toAbsolutePath());
+        return new BuildResult(true, "Vue 项目构建产物已存在，已复用");
+    }
+
     /**
      * 执行 npm install 命令
      */
-    private BuildResult executeNpmInstall(File projectDir) {
+    protected BuildResult executeNpmInstall(Path projectDir) {
         log.info("执行 npm install...");
-        return executeCommand(projectDir, 300, buildCommand("npm"), "install"); // 5分钟超时
+        return executeCommand(projectDir.toFile(), 300, buildCommand("npm"), "install"); // 5分钟超时
     }
 
     /**
      * 执行 npm run build 命令
      */
-    private BuildResult executeNpmBuild(File projectDir) {
-        log.info("执行 npm run build...");
-        return executeCommand(projectDir, 180, buildCommand("npm"), "run", "build"); // 3分钟超时
+    protected BuildResult executeNpmBuild(Path projectDir, boolean previewInstrumentation) {
+        log.info("执行 npm run build，previewInstrumentation={}", previewInstrumentation);
+        if (!previewInstrumentation) {
+            return executeCommand(projectDir.toFile(), 180, buildCommand("npm"), "run", "build"); // 3分钟超时
+        }
+        Path tempConfig = null;
+        try {
+            tempConfig = previewInstrumentationConfigFactory.createTempConfig(projectDir);
+            return executeCommand(projectDir.toFile(), 180, buildCommand("npm"), "run", "build", "--",
+                    "--config", tempConfig.toString());
+        } catch (Exception e) {
+            log.error("创建预览埋点 Vite 配置失败: {}", e.getMessage(), e);
+            return new BuildResult(false, "创建预览埋点 Vite 配置失败：" + e.getMessage());
+        } finally {
+            if (tempConfig != null) {
+                try {
+                    Files.deleteIfExists(tempConfig);
+                } catch (Exception e) {
+                    log.warn("删除临时 Vite 配置失败: {}", tempConfig);
+                }
+            }
+        }
     }
 
     /**
@@ -226,14 +270,33 @@ public class VueProjectBuilder {
                 normalized.substring(0, maxLength), normalized.length());
     }
 
-    private boolean isDistReusable(File projectDir, File distDir) {
-        if (!distDir.exists() || !distDir.isDirectory()) {
+    private boolean isDistReusable(File projectDir, Path distDir) {
+        if (!Files.exists(distDir) || !Files.isDirectory(distDir)) {
+            return false;
+        }
+        if (Files.exists(distDir.resolve(PREVIEW_INSTRUMENTATION_MARKER))) {
             return false;
         }
         // dist 的最新修改时间不早于源码最新修改时间时，认为当前构建产物仍可部署。
-        long distLastModified = newestModifiedTime(distDir, true);
+        long distLastModified = newestModifiedTime(distDir.toFile(), true);
         long sourceLastModified = newestModifiedTime(projectDir, false);
         return distLastModified >= sourceLastModified;
+    }
+
+    private void markPreviewInstrumented(Path distDir) {
+        try {
+            Files.writeString(distDir.resolve(PREVIEW_INSTRUMENTATION_MARKER), "preview");
+        } catch (Exception e) {
+            log.warn("写入预览埋点构建标记失败: {}", e.getMessage());
+        }
+    }
+
+    private void removePreviewInstrumentationMarker(Path distDir) {
+        try {
+            Files.deleteIfExists(distDir.resolve(PREVIEW_INSTRUMENTATION_MARKER));
+        } catch (Exception e) {
+            log.warn("删除预览埋点构建标记失败: {}", e.getMessage());
+        }
     }
 
     private long newestModifiedTime(File root, boolean includeBuildArtifacts) {

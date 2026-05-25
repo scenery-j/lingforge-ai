@@ -110,6 +110,9 @@
                 <span v-if="selectedElementInfo.className" class="element-class">.{{ selectedElementInfo.className.split(' ').join('.') }}</span>
               </div>
               <div class="element-details">
+                <div v-if="selectedElementInfo.sourceLoc" class="element-item">
+                  源码位置: {{ selectedElementInfo.sourceLoc }}
+                </div>
                 <div v-if="selectedElementInfo.textContent" class="element-item">
                   内容: {{ selectedElementInfo.textContent.substring(0, 50) }}{{ selectedElementInfo.textContent.length > 50 ? '...' : '' }}
                 </div>
@@ -625,12 +628,37 @@ const sendMessage = async () => {
   let messageText = userInput.value.trim()
   if (selectedElementInfo.value) {
     let elementContext = `\n\n选中元素信息：`
+    if (selectedElementInfo.value.sourceLoc) {
+      elementContext += `\n- 源码位置: ${selectedElementInfo.value.sourceLoc}`
+    } else {
+      elementContext += `\n- 源码位置: 未获取到，将尝试自动定位`
+    }
     if (selectedElementInfo.value.pagePath) {
       elementContext += `\n- 页面路径: ${selectedElementInfo.value.pagePath}`
     }
     elementContext += `\n- 标签: ${selectedElementInfo.value.tagName.toLowerCase()}\n- 选择器: ${selectedElementInfo.value.selector}`
+    if (selectedElementInfo.value.className) {
+      elementContext += `\n- class: ${selectedElementInfo.value.className}`
+    }
     if (selectedElementInfo.value.textContent) {
       elementContext += `\n- 当前内容: ${selectedElementInfo.value.textContent.substring(0, 100)}`
+    }
+    if (selectedElementInfo.value.computedStyle) {
+      const style = selectedElementInfo.value.computedStyle
+      const styleSummary = [
+        style.color ? `color=${style.color}` : '',
+        style.backgroundColor ? `backgroundColor=${style.backgroundColor}` : '',
+        style.fontSize ? `fontSize=${style.fontSize}` : '',
+        style.fontWeight ? `fontWeight=${style.fontWeight}` : '',
+        style.textAlign ? `textAlign=${style.textAlign}` : '',
+        style.margin ? `margin=${style.margin}` : '',
+        style.padding ? `padding=${style.padding}` : '',
+        style.width ? `width=${style.width}` : '',
+        style.height ? `height=${style.height}` : '',
+      ].filter(Boolean).join(', ')
+      if (styleSummary) {
+        elementContext += `\n- 样式摘要: ${styleSummary}`
+      }
     }
     messageText += elementContext
   }

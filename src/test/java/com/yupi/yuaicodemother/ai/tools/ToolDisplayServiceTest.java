@@ -36,4 +36,10 @@ class ToolDisplayServiceTest {
         Assertions.assertEquals("", result);
         Assertions.assertFalse(toolDisplayService.isDisplayableTool("read_skill"));
     }
+
+    @Test
+    void nonDisplayableProjectToolShouldNotDisplay() {
+        ToolDisplayService service = new ToolDisplayService(List.of(new FileReadRangeTool(null)));
+        Assertions.assertFalse(service.isDisplayableTool(ToolNames.READ_FILE_RANGE));
+    }
 }

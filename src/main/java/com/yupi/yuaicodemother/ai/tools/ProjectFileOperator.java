@@ -114,6 +114,33 @@ public class ProjectFileOperator {
         }
     }
 
+    public String readFileRange(String relativeFilePath, Integer startLine, Integer endLine, ToolContext toolContext) {
+        try {
+            Path path = resolve(toolContext, relativeFilePath);
+            if (!Files.exists(path) || !Files.isRegularFile(path)) {
+                return "错误：文件不存在或不是文件 - " + relativeFilePath;
+            }
+            List<String> lines = Files.readAllLines(path);
+            if (lines.isEmpty()) {
+                return "";
+            }
+            int normalizedStart = Math.max(1, startLine == null ? 1 : startLine);
+            int normalizedEnd = Math.max(normalizedStart, endLine == null ? normalizedStart : endLine);
+            normalizedStart = Math.min(normalizedStart, lines.size());
+            normalizedEnd = Math.min(normalizedEnd, lines.size());
+            StringBuilder result = new StringBuilder();
+            for (int lineNo = normalizedStart; lineNo <= normalizedEnd; lineNo++) {
+                result.append(lineNo)
+                        .append(": ")
+                        .append(lines.get(lineNo - 1))
+                        .append('\n');
+            }
+            return result.toString();
+        } catch (Exception e) {
+            return toErrorMessage("读取文件范围失败", relativeFilePath, e);
+        }
+    }
+
     public String deleteFile(String relativeFilePath, ToolContext toolContext) {
         try {
             Path path = resolve(toolContext, relativeFilePath);

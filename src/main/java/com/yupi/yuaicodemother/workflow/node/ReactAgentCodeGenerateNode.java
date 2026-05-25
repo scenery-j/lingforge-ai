@@ -168,6 +168,7 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
     private boolean isIncrementalMode(OverAllState state) {
         String originalPrompt = CodeGenWorkflowState.originalPrompt(state);
         if (StrUtil.contains(originalPrompt, "选中元素信息")
+                || StrUtil.contains(originalPrompt, "源码位置")
                 || StrUtil.contains(originalPrompt, "修改")
                 || StrUtil.contains(originalPrompt, "改为")
                 || StrUtil.contains(originalPrompt, "改成")) {
@@ -184,9 +185,12 @@ public class ReactAgentCodeGenerateNode implements NodeAction {
         }
         builder.append("\n\n## 可视化修改强约束\n")
                 .append("- 本轮是用户在预览页选中元素后的局部修改，只围绕该元素定位最小影响文件。\n")
-                .append("- 可以内部使用 readDir/readFile 查找页面和组件，但不要重写整个项目。\n")
+                .append("- 如果选中元素信息包含“源码位置”（data-loc，例如 src/pages/Home.vue:75），必须优先使用 readFileRange 读取该文件行号附近源码。\n")
+                .append("- 使用源码位置时，必须校验附近代码是否匹配标签、class 或当前内容；不匹配时再使用 readDir/readFile 回退定位。\n")
+                .append("- 可以内部使用 readDir/readFile/readFileRange 查找页面和组件，但不要重写整个项目。\n")
                 .append("- 优先使用 modifyFile 修改已有组件或页面；只有确实缺少文件时才 writeFile 创建新文件。\n")
                 .append("- 禁止修改 package.json、vite.config.js、index.html、src/main.js、src/App.vue 等基础工程文件，除非用户明确要求重建工程。\n")
+                .append("- 禁止为了可视化埋点修改用户源码或手写 data-loc；data-loc 只由平台预览构建产物注入。\n")
                 .append("- 不要改动与选中元素无关的布局、样式、功能或文案。\n");
     }
 

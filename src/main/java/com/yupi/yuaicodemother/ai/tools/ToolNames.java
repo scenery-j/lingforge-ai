@@ -11,6 +11,8 @@ public interface ToolNames {
 
     String READ_FILE = "readFile";
 
+    String READ_FILE_RANGE = "readFileRange";
+
     String DELETE_FILE = "deleteFile";
 
     String READ_DIR = "readDir";
