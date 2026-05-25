@@ -46,7 +46,7 @@ public class VueProjectBuildNode implements NodeAction {
             retryCount++;
             failureStage = "build";
             failureFingerprint = normalizeFailureFingerprint(buildResult.message());
-            sameFailureCount = nextSameFailureCount(state, failureStage, failureFingerprint);
+            sameFailureCount = CodeGenWorkflowState.nextSameFailureCount(state, failureStage, failureFingerprint);
         }
         String displayText = buildResult.success()
                 ? "\n\n### STEP " + stepNo + "：构建项目\n\n- 预览已准备就绪\n\n"
@@ -84,11 +84,4 @@ public class VueProjectBuildNode implements NodeAction {
                 .trim();
     }
 
-    private int nextSameFailureCount(OverAllState state, String failureStage, String failureFingerprint) {
-        if (failureStage.equals(CodeGenWorkflowState.lastFailureStage(state))
-                && failureFingerprint.equals(CodeGenWorkflowState.lastFailureFingerprint(state))) {
-            return CodeGenWorkflowState.sameFailureCount(state) + 1;
-        }
-        return 1;
-    }
 }

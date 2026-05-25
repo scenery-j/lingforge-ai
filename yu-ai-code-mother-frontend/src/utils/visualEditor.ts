@@ -118,6 +118,9 @@ export class VisualEditor {
    * 处理来自 iframe 的消息
    */
   handleIframeMessage(event: MessageEvent) {
+    if (event.origin !== window.location.origin) {
+      return
+    }
     const { type, data } = event.data
     switch (type) {
       case 'ELEMENT_SELECTED':
@@ -138,7 +141,7 @@ export class VisualEditor {
    */
   private sendMessageToIframe(message: Record<string, any>) {
     if (this.iframe?.contentWindow) {
-      this.iframe.contentWindow.postMessage(message, '*')
+      this.iframe.contentWindow.postMessage(message, window.location.origin)
     }
   }
 
@@ -345,7 +348,7 @@ export class VisualEditor {
                window.parent.postMessage({
                  type: 'ELEMENT_SELECTED',
                  data: { elementInfo }
-               }, '*');
+               }, window.location.origin);
              } catch {
                // 静默处理发送失败
              }

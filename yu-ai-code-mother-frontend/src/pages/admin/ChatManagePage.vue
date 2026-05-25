@@ -182,17 +182,8 @@ const viewAppChat = (appId: number | undefined) => {
 // 删除消息
 const deleteMessage = async (id: number | undefined) => {
   if (!id) return
-
-  try {
-    // 注意：这里需要后端提供删除对话历史的接口
-    // 目前先显示成功，实际实现需要调用删除接口
-    message.success('删除成功')
-    // 刷新数据
-    fetchData()
-  } catch (error) {
-    console.error('删除失败：', error)
-    message.error('删除失败')
-  }
+  // 后端暂未提供删除对话历史接口
+  message.info('该功能暂未实现')
 }
 </script>
 

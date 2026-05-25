@@ -2,6 +2,8 @@ package com.yupi.yuaicodemother.controller;
 
 import cn.hutool.core.util.StrUtil;
 import cn.hutool.json.JSONUtil;
+import com.yupi.yuaicodemother.annotation.AuthCheck;
+import com.yupi.yuaicodemother.constant.UserConstant;
 import com.yupi.yuaicodemother.exception.ErrorCode;
 import com.yupi.yuaicodemother.exception.ThrowUtils;
 import com.yupi.yuaicodemother.model.entity.App;
@@ -32,6 +34,7 @@ public class WorkflowDebugController {
     @Resource
     private CodeGenWorkflowRunner codeGenWorkflowRunner;
 
+    @AuthCheck(mustRole = UserConstant.ADMIN_ROLE)
     @GetMapping(value = "/debug", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> debug(@RequestParam Long appId,
                                                @RequestParam String message) {

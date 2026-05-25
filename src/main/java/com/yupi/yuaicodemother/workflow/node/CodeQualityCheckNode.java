@@ -36,7 +36,7 @@ public class CodeQualityCheckNode implements NodeAction {
             retryCount++;
             failureStage = "quality";
             failureFingerprint = buildQualityFingerprint(result);
-            sameFailureCount = nextSameFailureCount(state, failureStage, failureFingerprint);
+            sameFailureCount = CodeGenWorkflowState.nextSameFailureCount(state, failureStage, failureFingerprint);
         }
         log.info("工作流质量检查完成，runId={}, passed={}, retryCount={}", runId, result.passed(), retryCount);
         Map<String, Object> nodeResult = new HashMap<>(CodeGenWorkflowState.stepEvent(state, "code_quality_check", "检查生成结果"));
@@ -58,11 +58,4 @@ public class CodeQualityCheckNode implements NodeAction {
         return String.join(" | ", errors).trim();
     }
 
-    private int nextSameFailureCount(OverAllState state, String failureStage, String failureFingerprint) {
-        if (failureStage.equals(CodeGenWorkflowState.lastFailureStage(state))
-                && failureFingerprint.equals(CodeGenWorkflowState.lastFailureFingerprint(state))) {
-            return CodeGenWorkflowState.sameFailureCount(state) + 1;
-        }
-        return 1;
-    }
 }

@@ -51,6 +51,11 @@ const router = createRouter({
       name: '编辑应用',
       component: AppEditPage,
     },
+    {
+      path: '/:pathMatch(.*)*',
+      name: '404',
+      component: () => import('@/pages/HomePage.vue'),
+    },
   ],
 })
 

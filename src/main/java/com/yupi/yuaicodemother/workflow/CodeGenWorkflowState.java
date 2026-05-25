@@ -238,6 +238,14 @@ public final class CodeGenWorkflowState {
 
     // ── 辅助方法 ──
 
+    public static int nextSameFailureCount(OverAllState state, String failureStage, String failureFingerprint) {
+        if (failureStage.equals(lastFailureStage(state))
+                && failureFingerprint.equals(lastFailureFingerprint(state))) {
+            return sameFailureCount(state) + 1;
+        }
+        return 1;
+    }
+
     public static Map<String, Object> stepEvent(OverAllState state, String node, String title) {
         int stepNo = currentStepNo(state) + 1;
         Map<String, Object> payload = new HashMap<>();

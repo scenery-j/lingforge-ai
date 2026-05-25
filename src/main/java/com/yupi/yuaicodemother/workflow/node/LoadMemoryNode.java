@@ -34,9 +34,9 @@ public class LoadMemoryNode implements NodeActionWithConfig {
         }
         List<String> ns = List.of(NAMESPACE_PREFIX, String.valueOf(appId));
         Map<String, Object> preferences = loadFromStore(config, ns, "user_prefs", Map.of());
-        String projectSummary = loadStringFromStore(config, ns, "project_summary", "");
-        String designDecisions = loadStringFromStore(config, ns, "design_decisions", "");
-        String knownIssues = loadStringFromStore(config, ns, "known_issues", "");
+        String projectSummary = loadStringFromStore(config, ns, "project_summary", "summary", "");
+        String designDecisions = loadStringFromStore(config, ns, "design_decisions", "decisions", "");
+        String knownIssues = loadStringFromStore(config, ns, "known_issues", "issues", "");
 
         var messages = deduplicateConsecutiveMessages(CodeGenWorkflowState.messages(state));
         if (messages.size() > MAX_MESSAGES) {
@@ -98,16 +98,16 @@ public class LoadMemoryNode implements NodeActionWithConfig {
         return defaultVal;
     }
 
-    private String loadStringFromStore(RunnableConfig config, List<String> ns, String key, String defaultVal) {
+    private String loadStringFromStore(RunnableConfig config, List<String> ns, String storeKey, String dataKey, String defaultVal) {
         try {
             var store = config.store();
             if (store != null) {
-                return store.getItem(ns, key)
-                        .map(item -> String.valueOf(item.getValue().getOrDefault(key, defaultVal)))
+                return store.getItem(ns, storeKey)
+                        .map(item -> String.valueOf(item.getValue().getOrDefault(dataKey, defaultVal)))
                         .orElse(defaultVal);
             }
         } catch (Exception e) {
-            log.warn("从 Store 加载失败, key={}, error={}", key, e.getMessage());
+            log.warn("从 Store 加载失败, storeKey={}, error={}", storeKey, e.getMessage());
         }
         return defaultVal;
     }
