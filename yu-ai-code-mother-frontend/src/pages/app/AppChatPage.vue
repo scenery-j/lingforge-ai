@@ -61,6 +61,11 @@
               </div>
               <div class="message-content" :class="{ 'message-content--report': message.reportItems?.length }">
                 <div v-if="message.reportItems?.length" class="generation-report">
+                  <MarkdownRenderer
+                    v-if="message.content"
+                    class="report-stream-content"
+                    :content="message.content"
+                  />
                   <template v-for="item in message.reportItems" :key="item.id">
                     <p v-if="item.type === 'intro'" class="report-intro">{{ item.text }}</p>
                     <div v-else-if="item.type === 'step'" class="report-step">
@@ -1258,6 +1263,25 @@ onUnmounted(() => {
   color: #111827;
   font-size: 14px;
   line-height: 1.72;
+}
+
+.report-stream-content {
+  display: block;
+  margin: 0 0 14px;
+  color: #374151;
+}
+
+.report-stream-content :deep(.markdown-content) {
+  color: inherit;
+  line-height: inherit;
+}
+
+.report-stream-content :deep(.markdown-content > :first-child) {
+  margin-top: 0;
+}
+
+.report-stream-content :deep(.markdown-content > :last-child) {
+  margin-bottom: 0;
 }
 
 .report-intro,

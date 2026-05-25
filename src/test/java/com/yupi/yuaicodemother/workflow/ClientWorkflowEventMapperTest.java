@@ -71,4 +71,35 @@ class ClientWorkflowEventMapperTest {
         Assertions.assertEquals(3, clientEvent.payload().get("stepNo"));
         Assertions.assertEquals("## 需求理解\n需要一个科技感登录页。", clientEvent.displayText());
     }
+
+    @Test
+    void codeGenerationStreamTextShouldExposeMessageDelta() {
+        WorkflowStreamEvent event = WorkflowStreamEvent.text(
+                "react_agent_generate",
+                "正在读取 LoginPage.vue 并定位选中的标题文本。"
+        ).withRuntimeDefaults(1L, "vue_project", "react_agent_generate");
+
+        WorkflowStreamEvent clientEvent = mapper.toClientEvent(event, false);
+
+        Assertions.assertNotNull(clientEvent);
+        Assertions.assertEquals(ClientWorkflowEventMapper.MESSAGE_DELTA, clientEvent.eventType());
+        Assertions.assertEquals("正在读取 LoginPage.vue 并定位选中的标题文本。", clientEvent.displayText());
+    }
+
+    @Test
+    void compactModeShouldStillExposeStepDetailForVisualEditProgress() {
+        WorkflowStreamEvent event = WorkflowStreamEvent.stepDetail(
+                1L,
+                "vue_project",
+                "requirements_analysis",
+                2,
+                "正在分析选中元素和影响范围。"
+        );
+
+        WorkflowStreamEvent clientEvent = mapper.toClientEvent(event, true);
+
+        Assertions.assertNotNull(clientEvent);
+        Assertions.assertEquals(ClientWorkflowEventMapper.STEP_DETAIL, clientEvent.eventType());
+        Assertions.assertEquals("正在分析选中元素和影响范围。", clientEvent.displayText());
+    }
 }

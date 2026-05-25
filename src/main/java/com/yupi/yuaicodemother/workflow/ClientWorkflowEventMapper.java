@@ -39,8 +39,8 @@ public class ClientWorkflowEventMapper {
         }
         return switch (StrUtil.blankToDefault(event.eventType(), "")) {
             case EVENT_STREAM_TEXT -> toMessageDelta(event);
-            case EVENT_STEP, EVENT_BUILD_STATUS -> compactCodeOutput ? null : toStep(event);
-            case EVENT_STEP_DETAIL -> compactCodeOutput ? null : toStepDetail(event);
+            case EVENT_STEP, EVENT_BUILD_STATUS -> toStep(event);
+            case EVENT_STEP_DETAIL -> toStepDetail(event);
             case EVENT_FILE_OPERATION -> toFileChanged(event);
             case EVENT_ERROR -> toError(event);
             case EVENT_DONE -> null;
@@ -61,13 +61,23 @@ public class ClientWorkflowEventMapper {
     }
 
     private WorkflowStreamEvent toMessageDelta(WorkflowStreamEvent event) {
-        if (!NODE_GENERAL_CHAT.equals(event.node()) || StrUtil.isBlank(event.displayText())) {
+        if (StrUtil.isBlank(event.displayText()) || shouldHideStreamText(event)) {
             return null;
         }
         return clientBuilder(event, MESSAGE_DELTA)
                 .displayText(event.displayText())
                 .payload(Map.of())
                 .build();
+    }
+
+    private boolean shouldHideStreamText(WorkflowStreamEvent event) {
+        String text = StrUtil.trim(event.displayText());
+        if (NODE_GENERAL_CHAT.equals(event.node())) {
+            return false;
+        }
+        return StrUtil.startWith(text, "{")
+                || StrUtil.startWith(text, "[")
+                || StrUtil.startWith(text, "```");
     }
 
     private WorkflowStreamEvent toStep(WorkflowStreamEvent event) {
