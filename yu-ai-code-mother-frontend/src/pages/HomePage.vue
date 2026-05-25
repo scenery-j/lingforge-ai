@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/loginUser'
 import { addApp } from '@/api/appController'
+import BrandMark from '@/components/BrandMark.vue'
 import {
   AppstoreAddOutlined,
   ArrowUpOutlined,
@@ -20,6 +21,24 @@ const loginUserStore = useLoginUserStore()
 
 const userPrompt = ref('')
 const creating = ref(false)
+
+const capabilityCards = [
+  {
+    value: '01',
+    title: '自然语言生成',
+    desc: '描述页面、风格和业务流程，自动生成可运行的 Vue / HTML 应用。',
+  },
+  {
+    value: '02',
+    title: '可视化改稿',
+    desc: '在预览中选中元素后按源码位置定位，减少 AI 猜文件带来的偏差。',
+  },
+  {
+    value: '03',
+    title: '代码与部署闭环',
+    desc: '实时查看文件、下载源码、构建预览，并一键发布成可访问应用。',
+  },
+]
 
 const promptPresets = [
   {
@@ -88,131 +107,263 @@ const createApp = async () => {
 
 <template>
   <main id="homePage">
-    <section class="hero-panel" aria-labelledby="home-title">
-      <div class="plan-pill">
-        <span>免费计划</span>
-      </div>
-      <h1 id="home-title">我能为你做什么？</h1>
-
-      <div class="prompt-box">
-        <a-textarea
-          v-model:value="userPrompt"
-          placeholder="分配一个任务或提问任何问题，例如：帮我创建一个摄影作品集网站"
-          :rows="3"
-          :maxlength="1000"
-          class="prompt-input"
-          @keydown.enter.prevent="createApp"
-        />
-        <div class="prompt-actions">
-          <div class="prompt-tools">
-            <a-button shape="circle" aria-label="添加">
-              <PlusOutlined />
-            </a-button>
-            <a-button class="tool-chip">
-              <DesktopOutlined />
-              云电脑
-              <span>新</span>
-            </a-button>
+    <section class="landing-hero" aria-labelledby="home-title">
+      <div class="hero-copy">
+        <div class="brand-kicker">
+          <BrandMark :size="32" />
+          <span>灵构 AI 应用生成平台</span>
+        </div>
+        <h1 id="home-title">用一句话，把想法构造成可运行应用</h1>
+        <p class="hero-subtitle">
+          从需求理解、代码生成、可视化修改到部署预览，灵构 AI 帮你把产品原型和业务页面快速落地。
+        </p>
+        <div class="hero-metrics" aria-label="平台能力">
+          <div v-for="item in capabilityCards" :key="item.title" class="metric-card">
+            <span>{{ item.value }}</span>
+            <strong>{{ item.title }}</strong>
+            <p>{{ item.desc }}</p>
           </div>
-          <a-button
-            class="send-button"
-            type="primary"
-            shape="circle"
-            :loading="creating"
-            :disabled="!userPrompt.trim()"
-            aria-label="创建应用"
-            @click="createApp"
-          >
-            <template #icon>
-              <ArrowUpOutlined />
-            </template>
-          </a-button>
         </div>
       </div>
 
-      <div class="quick-actions" aria-label="快捷创建">
-        <button
-          v-for="preset in promptPresets"
-          :key="preset.label"
-          class="quick-chip"
-          type="button"
-          @click="setPrompt(preset.prompt)"
-        >
-          <component :is="preset.icon" />
-          <span>{{ preset.label }}</span>
-        </button>
-        <button class="quick-chip" type="button" @click="setPrompt('创建一个全栈后台管理系统，包含数据看板、表格管理、权限控制和响应式布局。')">
-          <CodeOutlined />
-          <span>开发管理系统</span>
-        </button>
+      <div class="builder-panel" aria-label="创建应用">
+        <div class="builder-header">
+          <div>
+            <span class="panel-eyebrow">Create Workspace</span>
+            <h2>描述你要生成的应用</h2>
+          </div>
+          <span class="live-dot">实时生成</span>
+        </div>
+
+        <div class="prompt-box">
+          <a-textarea
+            v-model:value="userPrompt"
+            placeholder="例如：生成一个科技感登录页，包含动态背景、账号密码登录、注册入口和响应式布局"
+            :rows="5"
+            :maxlength="1000"
+            class="prompt-input"
+            @keydown.enter.prevent="createApp"
+          />
+          <div class="prompt-actions">
+            <div class="prompt-tools">
+              <a-button shape="circle" aria-label="添加">
+                <PlusOutlined />
+              </a-button>
+              <a-button class="tool-chip">
+                <DesktopOutlined />
+                云端预览
+                <span>新</span>
+              </a-button>
+            </div>
+            <a-button
+              class="send-button"
+              type="primary"
+              shape="circle"
+              :loading="creating"
+              :disabled="!userPrompt.trim()"
+              aria-label="创建应用"
+              @click="createApp"
+            >
+              <template #icon>
+                <ArrowUpOutlined />
+              </template>
+            </a-button>
+          </div>
+        </div>
+
+        <div class="quick-actions" aria-label="快捷创建">
+          <button
+            v-for="preset in promptPresets"
+            :key="preset.label"
+            class="quick-chip"
+            type="button"
+            @click="setPrompt(preset.prompt)"
+          >
+            <component :is="preset.icon" />
+            <span>{{ preset.label }}</span>
+          </button>
+          <button class="quick-chip" type="button" @click="setPrompt('创建一个全栈后台管理系统，包含数据看板、表格管理、权限控制和响应式布局。')">
+            <CodeOutlined />
+            <span>开发管理系统</span>
+          </button>
+        </div>
+
+        <div class="preview-card" aria-hidden="true">
+          <div class="preview-topline">
+            <span></span>
+            <span></span>
+            <span></span>
+          </div>
+          <div class="preview-body">
+            <div class="preview-sidebar">
+              <i></i>
+              <i></i>
+              <i></i>
+            </div>
+            <div class="preview-screen">
+              <div class="screen-bar"></div>
+              <div class="screen-grid">
+                <span></span>
+                <span></span>
+                <span></span>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
-
   </main>
 </template>
 
 <style scoped>
 #homePage {
-  height: 100vh;
-  overflow: hidden;
-  padding: 18px 32px 20px;
-  background: var(--manus-bg);
+  min-height: 100vh;
+  overflow: auto;
+  padding: 28px;
+  background: #f4f6f8;
+}
+
+.landing-hero {
+  min-height: calc(100vh - 56px);
   display: grid;
-  grid-template-rows: minmax(330px, 1fr);
-}
-
-.hero-panel {
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
+  grid-template-columns: minmax(360px, 0.92fr) minmax(420px, 1fr);
   align-items: center;
-  justify-content: center;
-  padding: 12px 0 6px;
+  gap: 34px;
+  max-width: 1240px;
+  margin: 0 auto;
 }
 
-.plan-pill {
+.brand-kicker,
+.live-dot,
+.panel-eyebrow {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 999px;
-  background: #efefed;
-  color: var(--manus-text-muted);
-  font-size: 13px;
-  margin-bottom: 20px;
 }
 
-.plan-pill a {
-  color: #1677ff;
-  font-weight: 600;
+.brand-kicker {
+  gap: 12px;
+  color: #0f172a;
+  font-weight: 700;
+  margin-bottom: 24px;
 }
 
-.hero-panel h1 {
-  margin: 0 0 22px;
-  color: var(--manus-text);
-  font-size: clamp(28px, 4vw, 40px);
-  line-height: 1.2;
-  font-weight: 600;
+.hero-copy h1 {
+  max-width: 680px;
+  margin: 0;
+  color: #0f172a;
+  font-size: clamp(42px, 5.8vw, 74px);
+  line-height: 1.04;
+  font-weight: 780;
   letter-spacing: 0;
 }
 
-.prompt-box {
-  width: min(760px, 100%);
-  min-height: 112px;
-  padding: 12px;
-  border: 1px solid var(--manus-border-strong);
+.hero-subtitle {
+  max-width: 620px;
+  margin: 22px 0 0;
+  color: #475569;
+  font-size: 17px;
+  line-height: 1.8;
+}
+
+.hero-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 34px;
+}
+
+.metric-card {
+  min-height: 154px;
+  padding: 16px;
+  border: 1px solid #dfe3e8;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.04);
+}
+
+.metric-card span {
+  color: #0d9488;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.metric-card strong {
+  display: block;
+  margin: 12px 0 8px;
+  color: #0f172a;
+  font-size: 15px;
+}
+
+.metric-card p {
+  margin: 0;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.builder-panel {
+  position: relative;
+  overflow: hidden;
+  padding: 24px;
+  border: 1px solid #dfe3e8;
   border-radius: 18px;
-  background: var(--manus-surface);
-  box-shadow: var(--manus-shadow-md);
+  background: #ffffff;
+  box-shadow: 0 20px 50px rgba(15, 23, 42, 0.06);
+}
+
+.builder-header,
+.prompt-box,
+.quick-actions,
+.preview-card {
+  position: relative;
+  z-index: 1;
+}
+
+.builder-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  margin-bottom: 18px;
+}
+
+.panel-eyebrow {
+  color: #0d9488;
+  font-size: 12px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
+
+.builder-header h2 {
+  margin: 4px 0 0;
+  color: #0f172a;
+  font-size: 24px;
+}
+
+.live-dot {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: #f0fdfa;
+  color: #0f766e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.prompt-box {
+  padding: 14px;
+  border: 1px solid #dfe3e8;
+  border-radius: 18px;
+  background: #f8fafc;
 }
 
 .prompt-input {
   border: 0 !important;
-  padding: 4px 4px 10px;
+  padding: 4px 4px 12px;
   resize: none;
-  color: var(--manus-text);
+  color: #0f172a;
   font-size: 15px;
+  line-height: 1.7;
+  background: transparent;
   box-shadow: none !important;
 }
 
@@ -235,20 +386,23 @@ const createApp = async () => {
 }
 
 .tool-chip {
-  height: 32px;
+  height: 34px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  border-color: rgba(148, 163, 184, 0.38);
+  border-radius: 999px;
+  background: #ffffff;
 }
 
 .tool-chip span {
-  color: var(--manus-accent);
+  color: #0d9488;
   font-size: 12px;
 }
 
 .send-button {
-  width: 36px;
-  height: 36px;
+  width: 38px;
+  height: 38px;
 }
 
 .quick-actions {
@@ -256,15 +410,15 @@ const createApp = async () => {
   flex-wrap: wrap;
   justify-content: center;
   gap: 10px;
-  margin-top: 18px;
+  margin-top: 16px;
 }
 
 .quick-chip {
   height: 36px;
-  border: 1px solid var(--manus-border);
+  border: 1px solid #dfe3e8;
   border-radius: 999px;
-  background: var(--manus-surface);
-  color: var(--manus-text);
+  background: #ffffff;
+  color: #334155;
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -277,21 +431,109 @@ const createApp = async () => {
 }
 
 .quick-chip:hover {
-  background: var(--manus-surface-soft);
-  border-color: var(--manus-border-strong);
+  background: #ffffff;
+  border-color: #5eead4;
   transform: translateY(-1px);
+}
+
+.preview-card {
+  margin-top: 22px;
+  overflow: hidden;
+  border: 1px solid #dfe3e8;
+  border-radius: 14px;
+  background: #f8fafc;
+}
+
+.preview-topline {
+  height: 38px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 14px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.preview-topline span {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #cbd5e1;
+}
+
+.preview-body {
+  display: grid;
+  grid-template-columns: 84px 1fr;
+  gap: 16px;
+  padding: 16px;
+}
+
+.preview-sidebar {
+  display: grid;
+  gap: 10px;
+  align-content: start;
+}
+
+.preview-sidebar i,
+.screen-bar,
+.screen-grid span {
+  border-radius: 999px;
+  background: #e2e8f0;
+}
+
+.preview-sidebar i {
+  height: 10px;
+}
+
+.preview-sidebar i:first-child {
+  background: #0d9488;
+}
+
+.preview-screen {
+  min-height: 164px;
+  padding: 16px;
+  border-radius: 16px;
+  background: #f1f5f9;
+}
+
+.screen-bar {
+  width: 60%;
+  height: 14px;
+  margin-bottom: 18px;
+}
+
+.screen-grid {
+  display: grid;
+  grid-template-columns: 1fr 0.75fr;
+  gap: 12px;
+}
+
+.screen-grid span {
+  height: 86px;
+  border-radius: 14px;
+}
+
+.screen-grid span:first-child {
+  background: #ccfbf1;
+  border: 1px solid #99f6e4;
 }
 
 @media (max-width: 900px) {
   #homePage {
-    height: calc(100vh - 64px);
-    padding: 14px 16px 16px;
-    grid-template-rows: minmax(320px, 1fr);
+    min-height: calc(100vh - 64px);
+    padding: 18px 16px;
   }
 
-  .hero-panel {
+  .landing-hero {
     min-height: auto;
-    padding-top: 12px;
+    grid-template-columns: 1fr;
+  }
+
+  .hero-metrics {
+    grid-template-columns: 1fr;
+  }
+
+  .builder-panel {
+    padding: 18px;
   }
 }
 </style>
