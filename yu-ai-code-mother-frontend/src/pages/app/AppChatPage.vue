@@ -3,14 +3,17 @@
     <header class="header-bar">
       <div class="header-left">
         <button class="model-switch" type="button">
-          鱼 AI Code Lite
+          <span class="model-dot"></span>
+          灵构 AI Studio
           <span>⌄</span>
         </button>
         <span class="header-divider"></span>
-        <h1 class="app-name">{{ appInfo?.appName || '网站生成器' }}</h1>
-        <a-tag v-if="appInfo?.codeGenType" color="blue" class="code-gen-type-tag">
-          {{ formatCodeGenType(appInfo.codeGenType) }}
-        </a-tag>
+        <div class="app-title-group">
+          <h1 class="app-name">{{ appInfo?.appName || '灵构工作台' }}</h1>
+          <span v-if="appInfo?.codeGenType" class="code-gen-type-tag">
+            {{ formatCodeGenType(appInfo.codeGenType) }}
+          </span>
+        </div>
       </div>
       <div class="header-right">
         <a-button shape="circle" aria-label="应用详情" @click="showAppDetail">
@@ -33,7 +36,11 @@
       </div>
     </header>
 
-    <div class="main-content">
+    <div
+      ref="mainContentRef"
+      class="main-content"
+      :style="{ '--chat-panel-width': `${chatPanelWidth}px` }"
+    >
       <div class="chat-section">
         <div class="messages-container" ref="messagesContainer">
           <div v-if="hasMoreHistory" class="load-more-container">
@@ -42,8 +49,8 @@
             </a-button>
           </div>
           <div v-if="messages.length === 0 && !isGenerating" class="empty-chat">
-            <div class="empty-logo">AI</div>
-            <h2>把想法交给鱼 AI</h2>
+            <BrandMark class="empty-logo" variant="ai" :size="58" />
+            <h2>把想法交给灵构 AI</h2>
             <p>描述目标、页面、风格和功能，生成后可在右侧实时预览并继续修改。</p>
           </div>
           <div v-for="message in messages" :key="message.id" class="message-item">
@@ -52,12 +59,13 @@
                 <MarkdownRenderer :content="message.content" />
               </div>
               <div class="message-avatar">
-                <a-avatar :src="loginUserStore.loginUser.userAvatar" />
+                <a-avatar v-if="loginUserStore.loginUser.userAvatar" :src="loginUserStore.loginUser.userAvatar" />
+                <BrandMark v-else variant="user" :size="36" />
               </div>
             </div>
             <div v-else class="ai-message">
               <div class="message-avatar">
-                <a-avatar :src="aiAvatar" />
+                <BrandMark variant="ai" :size="36" />
               </div>
               <div class="message-content" :class="{ 'message-content--report': message.reportItems?.length }">
                 <div v-if="message.reportItems?.length" class="generation-report">
@@ -175,6 +183,21 @@
         </div>
       </div>
 
+      <div
+        class="workspace-resizer"
+        :class="{ 'workspace-resizer--dragging': isResizingWorkspace }"
+        role="separator"
+        aria-label="调整聊天区宽度"
+        aria-orientation="vertical"
+        :aria-valuenow="Math.round(chatPanelWidth)"
+        :aria-valuemin="CHAT_PANEL_MIN_WIDTH"
+        :aria-valuemax="CHAT_PANEL_MAX_WIDTH"
+        tabindex="0"
+        @pointerdown="startWorkspaceResize"
+        @mousedown="startWorkspaceMouseResize"
+        @keydown="handleWorkspaceResizeKeydown"
+      ></div>
+
       <div class="preview-section">
         <div class="preview-header">
           <div class="panel-tabs" aria-label="工作区视图">
@@ -202,7 +225,7 @@
           <div class="preview-actions">
             <a-button v-if="previewUrl" class="url-pill" @click="openInNewTab">
               <HomeOutlined />
-              /
+              <span>/</span>
               <ExportOutlined />
             </a-button>
             <a-button v-if="isOwner && previewUrl" :danger="isEditMode" @click="toggleEditMode" :class="{ 'edit-mode-active': isEditMode }">
@@ -316,7 +339,7 @@ import CodeMirrorViewer from '@/components/CodeMirrorViewer.vue'
 import CodeTreeNode from '@/components/CodeTreeNode.vue'
 import AppDetailModal from '@/components/AppDetailModal.vue'
 import DeploySuccessModal from '@/components/DeploySuccessModal.vue'
-import aiAvatar from '@/assets/aiAvatar.png'
+import BrandMark from '@/components/BrandMark.vue'
 import { API_BASE_URL, getStaticPreviewUrl } from '@/config/env'
 import { VisualEditor, type ElementInfo } from '@/utils/visualEditor'
 import {
@@ -389,6 +412,7 @@ interface CodeFileNode {
 const messages = ref<ChatMessage[]>([])
 const userInput = ref('')
 const isGenerating = ref(false)
+const mainContentRef = ref<HTMLElement>()
 const messagesContainer = ref<HTMLElement>()
 const loadingHistory = ref(false)
 const hasMoreHistory = ref(false)
@@ -413,8 +437,14 @@ const loadingCodeTree = ref(false)
 const loadingCodeContent = ref(false)
 const hasLoadedInitialHistory = ref(false)
 const generationStatus = ref<API.AppGenerationStatusVO>()
+const CHAT_PANEL_MIN_WIDTH = 320
+const CHAT_PANEL_MAX_WIDTH = 900
+const chatPanelWidth = ref(520)
+const isResizingWorkspace = ref(false)
 let reportSequence = 0
 let activeEventSource: EventSource | null = null
+let resizeStartX = 0
+let resizeStartWidth = 0
 
 const visualEditor = new VisualEditor({
   onElementSelected: (elementInfo: ElementInfo) => {
@@ -959,6 +989,72 @@ const scrollToBottom = () => {
   }
 }
 
+const getChatPanelMaxWidth = () => {
+  const containerWidth = mainContentRef.value?.clientWidth || window.innerWidth
+  return Math.min(CHAT_PANEL_MAX_WIDTH, Math.max(CHAT_PANEL_MIN_WIDTH, containerWidth - 420))
+}
+
+const clampChatPanelWidth = (width: number) => {
+  const maxWidth = getChatPanelMaxWidth()
+  return Math.min(Math.max(width, CHAT_PANEL_MIN_WIDTH), maxWidth)
+}
+
+const setChatPanelWidth = (width: number) => {
+  chatPanelWidth.value = clampChatPanelWidth(width)
+}
+
+const getResizeClientX = (event: PointerEvent | MouseEvent) => event.clientX
+
+const handleWorkspaceResizeMove = (event: PointerEvent | MouseEvent) => {
+  if (!isResizingWorkspace.value) return
+  setChatPanelWidth(resizeStartWidth + getResizeClientX(event) - resizeStartX)
+}
+
+const stopWorkspaceResize = () => {
+  if (!isResizingWorkspace.value) return
+  isResizingWorkspace.value = false
+  document.body.classList.remove('is-resizing-workspace')
+  window.removeEventListener('pointermove', handleWorkspaceResizeMove as EventListener)
+  window.removeEventListener('pointerup', stopWorkspaceResize)
+  window.removeEventListener('pointercancel', stopWorkspaceResize)
+  window.removeEventListener('mousemove', handleWorkspaceResizeMove as EventListener)
+  window.removeEventListener('mouseup', stopWorkspaceResize)
+}
+
+const beginWorkspaceResize = (clientX: number) => {
+  if (window.innerWidth <= 1100) return
+  resizeStartX = clientX
+  resizeStartWidth = chatPanelWidth.value
+  isResizingWorkspace.value = true
+  document.body.classList.add('is-resizing-workspace')
+  window.addEventListener('pointermove', handleWorkspaceResizeMove as EventListener)
+  window.addEventListener('pointerup', stopWorkspaceResize)
+  window.addEventListener('pointercancel', stopWorkspaceResize)
+  window.addEventListener('mousemove', handleWorkspaceResizeMove as EventListener)
+  window.addEventListener('mouseup', stopWorkspaceResize)
+}
+
+const startWorkspaceResize = (event: PointerEvent) => {
+  event.preventDefault()
+  beginWorkspaceResize(event.clientX)
+}
+
+const startWorkspaceMouseResize = (event: MouseEvent) => {
+  event.preventDefault()
+  beginWorkspaceResize(event.clientX)
+}
+
+const handleWorkspaceResizeKeydown = (event: KeyboardEvent) => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+  event.preventDefault()
+  const step = event.shiftKey ? 48 : 16
+  setChatPanelWidth(chatPanelWidth.value + (event.key === 'ArrowRight' ? step : -step))
+}
+
+const syncChatPanelWidth = () => {
+  setChatPanelWidth(chatPanelWidth.value)
+}
+
 const reloadCodeTree = async (selectFirst = true) => {
   if (!appId.value || !canAccessCodeWorkspace.value) return
   loadingCodeTree.value = true
@@ -1139,8 +1235,23 @@ const getInputPlaceholder = () => {
   return '请描述你想生成的网站，越详细效果越好哦'
 }
 
+const handleAppNameUpdated = (event: Event) => {
+  const detail = (event as CustomEvent<{ appId?: string; appName?: string }>).detail
+  if (!detail?.appId || !detail.appName || String(detail.appId) !== String(appId.value)) {
+    return
+  }
+  appInfo.value = {
+    ...(appInfo.value || {}),
+    id: appId.value,
+    appName: detail.appName,
+  }
+}
+
 onMounted(() => {
   fetchAppInfo()
+  syncChatPanelWidth()
+  window.addEventListener('resize', syncChatPanelWidth)
+  window.addEventListener('app-name-updated', handleAppNameUpdated)
   window.addEventListener('message', (event) => {
     visualEditor.handleIframeMessage(event)
   })
@@ -1158,6 +1269,9 @@ watch(
 onUnmounted(() => {
   activeEventSource?.close()
   activeEventSource = null
+  stopWorkspaceResize()
+  window.removeEventListener('resize', syncChatPanelWidth)
+  window.removeEventListener('app-name-updated', handleAppNameUpdated)
 })
 </script>
 
@@ -1166,19 +1280,21 @@ onUnmounted(() => {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  padding: 10px 10px 10px 0;
-  background: var(--manus-bg);
+  padding: 10px 12px 12px 0;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.82) 0%, rgba(247, 247, 245, 0) 34%),
+    var(--manus-bg);
   overflow: hidden;
 }
 
 .header-bar {
-  height: 44px;
+  height: 48px;
   flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 12px 8px 18px;
+  padding: 0 2px 10px 10px;
 }
 
 .header-left,
@@ -1195,25 +1311,53 @@ onUnmounted(() => {
   color: var(--manus-text);
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 7px;
   font-size: 16px;
   font-weight: 600;
   padding: 0;
 }
 
+.model-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #111827;
+  box-shadow: 0 0 0 4px rgba(17, 24, 39, 0.08);
+}
+
 .header-divider {
   width: 1px;
-  height: 18px;
-  background: rgba(120, 130, 150, 0.35);
+  height: 20px;
+  background: rgba(120, 130, 150, 0.28);
+}
+
+.app-title-group {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .app-name {
   margin: 0;
-  max-width: 280px;
+  max-width: 340px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 15px;
+  font-size: 16px;
+  line-height: 1.2;
+  font-weight: 650;
+}
+
+.code-gen-type-tag {
+  flex: none;
+  border: 1px solid #bfdbfe;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #2563eb;
+  padding: 2px 9px;
+  font-size: 12px;
+  line-height: 18px;
   font-weight: 600;
 }
 
@@ -1221,9 +1365,9 @@ onUnmounted(() => {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: minmax(380px, 1.05fr) minmax(520px, 1fr);
-  gap: 12px;
-  padding: 0 10px 10px 10px;
+  grid-template-columns: minmax(330px, var(--chat-panel-width, 520px)) 10px minmax(480px, 1fr);
+  gap: 0;
+  padding: 0;
 }
 
 .chat-section,
@@ -1231,22 +1375,66 @@ onUnmounted(() => {
   min-height: 0;
   display: flex;
   flex-direction: column;
-  border: 1px solid #e5e7eb;
-  border-radius: 16px;
+  border: 1px solid rgba(214, 214, 209, 0.88);
+  border-radius: 18px;
   background: #ffffff;
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 18px 44px rgba(17, 24, 39, 0.08);
   overflow: hidden;
+}
+
+.chat-section {
+  margin-right: 6px;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.preview-section {
+  margin-left: 6px;
+  background: #f8fafc;
+}
+
+.workspace-resizer {
+  position: relative;
+  min-height: 0;
+  cursor: col-resize;
+  touch-action: none;
+  border-radius: 999px;
+  outline: none;
+}
+
+.workspace-resizer::before {
+  content: '';
+  position: absolute;
+  inset: 8px 3px;
+  border-radius: 999px;
+  background: transparent;
+  transition:
+    background 160ms ease,
+    box-shadow 160ms ease;
+}
+
+.workspace-resizer:hover::before,
+.workspace-resizer:focus-visible::before,
+.workspace-resizer--dragging::before {
+  background: #cbd5e1;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12);
+}
+
+:global(body.is-resizing-workspace) {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .messages-container {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 16px 16px 0 16px;
+  padding: 18px 18px 0;
+  scrollbar-width: thin;
+  scrollbar-color: #cbd5e1 transparent;
 }
 
 .message-item {
-  margin-bottom: 16px;
+  margin-bottom: 18px;
 }
 
 .user-message,
@@ -1262,12 +1450,23 @@ onUnmounted(() => {
 
 .message-avatar {
   flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+}
+
+.message-avatar :deep(.ant-avatar) {
+  width: 36px;
+  height: 36px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.1);
 }
 
 .message-content {
-  max-width: min(92%, 680px);
-  padding: 12px 14px;
-  border-radius: 14px;
+  max-width: min(94%, 680px);
+  padding: 13px 15px;
+  border-radius: 16px;
   background: #f8fafc;
   border: 1px solid #e5e7eb;
   color: #111827;
@@ -1276,14 +1475,14 @@ onUnmounted(() => {
 
 .ai-message .message-content--report {
   max-width: min(96%, 760px);
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
+  padding: 14px 16px;
+  border: 1px solid #eceff3;
+  background: #ffffff;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.05);
 }
 
 .user-message .message-content {
-  background: #eef4ff;
+  background: #f3f7ff;
   border-color: #cfe0ff;
 }
 
@@ -1318,7 +1517,9 @@ onUnmounted(() => {
 }
 
 .report-step {
-  margin: 14px 0 10px;
+  margin: 14px 0 12px;
+  padding-left: 12px;
+  border-left: 2px solid #e5e7eb;
 }
 
 .report-step-title {
@@ -1348,7 +1549,7 @@ onUnmounted(() => {
 }
 
 .report-file {
-  margin: 8px 0 12px 8px;
+  margin: 8px 0 12px 14px;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -1394,15 +1595,24 @@ onUnmounted(() => {
 }
 
 .input-container {
-  padding: 0 16px 16px;
+  padding: 0 18px 18px;
 }
 
 .input-wrapper {
   border: 1px solid #d7dce3;
-  border-radius: 16px;
+  border-radius: 18px;
   background: #ffffff;
   padding: 12px;
-  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 18px 38px rgba(15, 23, 42, 0.11);
+}
+
+.input-wrapper :deep(.ant-input) {
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 2px 2px 8px;
+  resize: none;
+  font-size: 14px;
+  line-height: 1.65;
 }
 
 .input-actions {
@@ -1413,8 +1623,19 @@ onUnmounted(() => {
   justify-content: space-between;
 }
 
+.input-actions :deep(.ant-btn) {
+  height: 34px;
+}
+
+.input-actions :deep(.ant-btn-circle) {
+  width: 34px;
+}
+
 .computer-chip {
   color: #334155;
+  border-radius: 999px;
+  background: #f8fafc;
+  border-color: #e2e8f0;
 }
 
 .preview-header {
@@ -1424,23 +1645,52 @@ onUnmounted(() => {
   justify-content: space-between;
   gap: 12px;
   padding: 12px 14px;
-  border-bottom: 1px solid #e5e7eb;
+  border-bottom: 1px solid #e2e8f0;
+  background: rgba(255, 255, 255, 0.94);
+}
+
+.preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.preview-actions :deep(.ant-btn) {
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 10px;
+  border-color: #e2e8f0;
+}
+
+.url-pill {
+  min-width: 76px;
+  justify-content: center;
 }
 
 .panel-tabs {
   display: flex;
-  gap: 8px;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #f8fafc;
 }
 
 .panel-tab {
   border: 0;
-  background: #f1f5f9;
+  background: transparent;
   color: #475569;
   border-radius: 999px;
-  padding: 8px 14px;
+  padding: 7px 13px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  transition:
+    background 160ms ease,
+    color 160ms ease,
+    box-shadow 160ms ease;
 }
 
 .panel-tab:disabled {
@@ -1452,6 +1702,7 @@ onUnmounted(() => {
 .panel-tab--active {
   background: #111827;
   color: #ffffff;
+  box-shadow: 0 7px 18px rgba(17, 24, 39, 0.18);
 }
 
 .panel-tab--active:disabled {
@@ -1468,6 +1719,15 @@ onUnmounted(() => {
 
 .preview-content {
   position: relative;
+  padding: 12px;
+  background:
+    linear-gradient(45deg, rgba(148, 163, 184, 0.12) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(148, 163, 184, 0.12) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(148, 163, 184, 0.12) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(148, 163, 184, 0.12) 75%),
+    #f8fafc;
+  background-size: 22px 22px;
+  background-position: 0 0, 0 11px, 11px -11px, -11px 0;
 }
 
 .preview-placeholder,
@@ -1486,11 +1746,13 @@ onUnmounted(() => {
   height: 100%;
   border: 0;
   background: #fff;
+  border-radius: 12px;
+  box-shadow: 0 18px 38px rgba(15, 23, 42, 0.12);
 }
 
 .code-workspace {
   display: grid;
-  grid-template-columns: 260px 1fr;
+  grid-template-columns: minmax(220px, 28%) minmax(260px, 1fr);
   min-height: 0;
   background: #f8fafc;
 }
@@ -1565,13 +1827,68 @@ onUnmounted(() => {
 }
 
 .empty-logo {
-  width: 56px;
-  height: 56px;
-  border-radius: 18px;
-  background: linear-gradient(135deg, #2563eb, #0f172a);
-  display: grid;
-  place-items: center;
-  font-weight: 700;
   margin-bottom: 12px;
+}
+
+@media (max-width: 1180px) {
+  .main-content {
+    grid-template-columns: minmax(320px, var(--chat-panel-width, 420px)) 10px minmax(360px, 1fr);
+  }
+
+  .app-name {
+    max-width: 220px;
+  }
+
+  .code-workspace {
+    grid-template-columns: 230px minmax(240px, 1fr);
+  }
+}
+
+@media (max-width: 900px) {
+  #appChatPage {
+    height: calc(100vh - 64px);
+    padding: 76px 12px 12px;
+  }
+
+  .header-bar {
+    height: auto;
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .header-left,
+  .header-right {
+    width: 100%;
+  }
+
+  .header-right {
+    justify-content: flex-end;
+  }
+
+  .main-content {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(360px, 42vh) minmax(420px, 1fr);
+    gap: 12px;
+  }
+
+  .workspace-resizer {
+    display: none;
+  }
+
+  .chat-section,
+  .preview-section {
+    margin: 0;
+  }
+
+  .code-workspace {
+    grid-template-columns: 1fr;
+  }
+
+  .code-tree {
+    max-height: 180px;
+    border-right: 0;
+    border-bottom: 1px solid #e2e8f0;
+  }
 }
 </style>

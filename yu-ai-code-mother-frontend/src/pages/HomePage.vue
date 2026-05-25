@@ -1,11 +1,9 @@
 <script setup lang="ts">
-import { reactive, ref, onMounted } from 'vue'
+import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/loginUser'
-import { addApp, listMyAppVoByPage } from '@/api/appController'
-import { getDeployUrl } from '@/config/env'
-import AppCard from '@/components/AppCard.vue'
+import { addApp } from '@/api/appController'
 import {
   AppstoreAddOutlined,
   ArrowUpOutlined,
@@ -15,7 +13,6 @@ import {
   GlobalOutlined,
   LayoutOutlined,
   PlusOutlined,
-  ThunderboltOutlined,
 } from '@ant-design/icons-vue'
 
 const router = useRouter()
@@ -23,13 +20,6 @@ const loginUserStore = useLoginUserStore()
 
 const userPrompt = ref('')
 const creating = ref(false)
-
-const myApps = ref<API.AppVO[]>([])
-const myAppsPage = reactive({
-  current: 1,
-  pageSize: 6,
-  total: 0,
-})
 
 const promptPresets = [
   {
@@ -94,64 +84,13 @@ const createApp = async () => {
   }
 }
 
-const loadMyApps = async () => {
-  if (!loginUserStore.loginUser.id) {
-    return
-  }
-
-  try {
-    const res = await listMyAppVoByPage({
-      pageNum: myAppsPage.current,
-      pageSize: myAppsPage.pageSize,
-      sortField: 'createTime',
-      sortOrder: 'desc',
-    })
-
-    if (res.data.code === 0 && res.data.data) {
-      myApps.value = res.data.data.records || []
-      myAppsPage.total = res.data.data.totalRow || 0
-    }
-  } catch (error) {
-    console.error('加载我的应用失败：', error)
-  }
-}
-
-const viewChat = (appId: string | number | undefined) => {
-  if (appId) {
-    router.push(`/app/chat/${appId}?view=1`)
-  }
-}
-
-const viewWork = (app: API.AppVO) => {
-  if (app.deployKey) {
-    window.open(getDeployUrl(app.deployKey), '_blank')
-  }
-}
-
-onMounted(() => {
-  loadMyApps()
-})
 </script>
 
 <template>
   <main id="homePage">
-    <div class="workspace-topbar">
-      <button class="model-switch" type="button">
-        鱼 AI Code Lite
-        <span>⌄</span>
-      </button>
-      <div class="topbar-actions">
-        <a-button shape="circle" aria-label="通知">
-          <ThunderboltOutlined />
-        </a-button>
-        <a-button type="primary">开始生成</a-button>
-      </div>
-    </div>
-
     <section class="hero-panel" aria-labelledby="home-title">
       <div class="plan-pill">
         <span>免费计划</span>
-        <a href="#my-apps">查看我的应用</a>
       </div>
       <h1 id="home-title">我能为你做什么？</h1>
 
@@ -209,35 +148,6 @@ onMounted(() => {
       </div>
     </section>
 
-    <section id="my-apps" class="app-section">
-      <div class="section-header">
-        <div>
-          <span>所有任务</span>
-          <h2>我的作品</h2>
-        </div>
-        <a-pagination
-          v-if="myAppsPage.total > myAppsPage.pageSize"
-          v-model:current="myAppsPage.current"
-          v-model:page-size="myAppsPage.pageSize"
-          :total="myAppsPage.total"
-          :show-size-changer="false"
-          size="small"
-          @change="loadMyApps"
-        />
-      </div>
-      <a-empty v-if="loginUserStore.loginUser.id && myApps.length === 0" description="还没有生成过应用" />
-      <a-empty v-else-if="!loginUserStore.loginUser.id" description="登录后查看你的应用" />
-      <div v-else class="app-grid">
-        <AppCard
-          v-for="app in myApps"
-          :key="app.id"
-          :app="app"
-          @view-chat="viewChat"
-          @view-work="viewWork"
-        />
-      </div>
-    </section>
-
   </main>
 </template>
 
@@ -248,36 +158,7 @@ onMounted(() => {
   padding: 18px 32px 20px;
   background: var(--manus-bg);
   display: grid;
-  grid-template-rows: 42px minmax(330px, 1fr) auto;
-  row-gap: 14px;
-}
-
-.workspace-topbar {
-  height: 42px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
-.model-switch {
-  border: 0;
-  background: transparent;
-  color: var(--manus-text);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 16px;
-  font-weight: 650;
-}
-
-.model-switch span {
-  color: var(--manus-text-muted);
-}
-
-.topbar-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  grid-template-rows: minmax(330px, 1fr);
 }
 
 .hero-panel {
@@ -401,66 +282,16 @@ onMounted(() => {
   transform: translateY(-1px);
 }
 
-.app-section {
-  width: 100%;
-  min-height: 0;
-  margin: 0 auto;
-  max-width: 1120px;
-  overflow: hidden;
-}
-
-.section-header {
-  display: flex;
-  align-items: end;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 12px;
-}
-
-.section-header span {
-  color: var(--manus-text-muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.section-header h2 {
-  margin: 2px 0 0;
-  color: var(--manus-text);
-  font-size: 22px;
-  line-height: 1.25;
-}
-
-.app-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-  gap: 12px;
-  max-height: 230px;
-  overflow: hidden;
-}
-
 @media (max-width: 900px) {
   #homePage {
     height: calc(100vh - 64px);
     padding: 14px 16px 16px;
-    grid-template-rows: minmax(320px, 1fr) auto;
-  }
-
-  .workspace-topbar {
-    display: none;
+    grid-template-rows: minmax(320px, 1fr);
   }
 
   .hero-panel {
     min-height: auto;
     padding-top: 12px;
-  }
-
-  .section-header {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .app-grid {
-    max-height: 190px;
   }
 }
 </style>

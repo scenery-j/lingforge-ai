@@ -1,17 +1,24 @@
 <template>
-  <aside class="manus-sidebar" aria-label="主导航">
+  <aside class="manus-sidebar" :class="{ 'manus-sidebar--collapsed': props.collapsed }" aria-label="主导航">
     <div class="sidebar-brand">
-      <RouterLink to="/" class="brand-link">
-        <img class="logo" src="@/assets/logo.png" alt="鱼 AI" />
-        <span class="brand-title">鱼 AI</span>
+      <RouterLink to="/" class="brand-link" :title="props.collapsed ? '灵构 AI' : undefined">
+        <BrandMark :size="28" />
+        <span class="brand-title">灵构 AI</span>
       </RouterLink>
-      <a-button class="collapse-btn" type="text" aria-label="收起侧边栏">
-        <MenuFoldOutlined />
+      <a-button
+        class="collapse-btn"
+        type="text"
+        :aria-label="props.collapsed ? '展开侧边栏' : '收起侧边栏'"
+        :title="props.collapsed ? '展开侧边栏' : '收起侧边栏'"
+        @click="toggleSidebar"
+      >
+        <MenuUnfoldOutlined v-if="props.collapsed" />
+        <MenuFoldOutlined v-else />
       </a-button>
     </div>
 
     <nav class="sidebar-nav">
-      <button class="nav-item nav-item--primary" type="button" @click="goHome">
+      <button class="nav-item nav-item--primary" type="button" title="新建应用" @click="goHome">
         <EditOutlined />
         <span>新建应用</span>
       </button>
@@ -21,6 +28,7 @@
         class="nav-item"
         :class="{ 'nav-item--active': selectedKeys.includes(item.key) }"
         type="button"
+        :title="item.label"
         @click="handleNavClick(item.key)"
       >
         <component :is="item.icon" />
@@ -60,7 +68,16 @@
           @click="goToApp(app.id)"
         >
           <AppstoreOutlined />
-          <span>{{ app.appName || '未命名应用' }}</span>
+          <span class="task-name">{{ app.appName || '未命名应用' }}</span>
+        </button>
+        <button
+          class="task-action-btn task-edit-btn"
+          type="button"
+          aria-label="修改应用名称"
+          title="修改应用名称"
+          @click.stop="openRenameModal(app)"
+        >
+          <EditOutlined />
         </button>
         <a-popconfirm
           title="确定删除这个应用吗？"
@@ -70,7 +87,7 @@
           @confirm="deleteSidebarApp(app.id)"
         >
           <button
-            class="task-delete-btn"
+            class="task-action-btn task-delete-btn"
             type="button"
             aria-label="删除应用"
             title="删除应用"
@@ -117,11 +134,29 @@
 
   <header class="mobile-header">
     <RouterLink to="/" class="brand-link">
-      <img class="logo" src="@/assets/logo.png" alt="鱼 AI" />
-      <span class="brand-title">鱼 AI</span>
+      <BrandMark :size="28" />
+      <span class="brand-title">灵构 AI</span>
     </RouterLink>
     <a-button v-if="!loginUserStore.loginUser.id" type="primary" href="/user/login">登录</a-button>
   </header>
+
+  <a-modal
+    v-model:open="renameModalOpen"
+    title="修改应用名称"
+    ok-text="保存"
+    cancel-text="取消"
+    :confirm-loading="renameSubmitting"
+    @ok="submitRenameApp"
+    @cancel="closeRenameModal"
+  >
+    <a-input
+      v-model:value="renameInput"
+      placeholder="请输入新的应用名称"
+      :maxlength="40"
+      show-count
+      @press-enter="submitRenameApp"
+    />
+  </a-modal>
 </template>
 
 <script setup lang="ts">
@@ -130,7 +165,8 @@ import { useRoute, useRouter } from 'vue-router'
 import { message } from 'ant-design-vue'
 import { useLoginUserStore } from '@/stores/loginUser.ts'
 import { userLogout } from '@/api/userController.ts'
-import { deleteApp, listMyAppVoByPage } from '@/api/appController.ts'
+import { deleteApp, listMyAppVoByPage, updateApp } from '@/api/appController.ts'
+import BrandMark from '@/components/BrandMark.vue'
 import {
   AppstoreOutlined,
   ClockCircleOutlined,
@@ -141,23 +177,42 @@ import {
   HomeOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
+  MenuUnfoldOutlined,
   PlusOutlined,
   RobotOutlined,
   SearchOutlined,
   SettingOutlined,
 } from '@ant-design/icons-vue'
 
+const props = withDefaults(defineProps<{
+  collapsed?: boolean
+}>(), {
+  collapsed: false,
+})
+
+const emit = defineEmits<{
+  'update:collapsed': [value: boolean]
+}>()
+
 const loginUserStore = useLoginUserStore()
 const router = useRouter()
 const route = useRoute()
 const selectedKeys = ref<string[]>(['/'])
 const sidebarApps = ref<API.AppVO[]>([])
+const renameModalOpen = ref(false)
+const renameSubmitting = ref(false)
+const renamingApp = ref<API.AppVO>()
+const renameInput = ref('')
 
 router.afterEach((to) => {
   selectedKeys.value = [to.path]
 })
 
 selectedKeys.value = [route.path]
+
+const toggleSidebar = () => {
+  emit('update:collapsed', !props.collapsed)
+}
 
 const originItems = computed(() => [
   {
@@ -237,6 +292,62 @@ const isCurrentApp = (appId: string | number | undefined) => {
   return appId && route.path === `/app/chat/${appId}`
 }
 
+const openRenameModal = (app: API.AppVO) => {
+  renamingApp.value = app
+  renameInput.value = app.appName || ''
+  renameModalOpen.value = true
+}
+
+const closeRenameModal = () => {
+  if (renameSubmitting.value) return
+  renameModalOpen.value = false
+  renamingApp.value = undefined
+  renameInput.value = ''
+}
+
+const submitRenameApp = async () => {
+  const app = renamingApp.value
+  if (!app?.id) return
+  const appName = renameInput.value.trim()
+  if (!appName) {
+    message.warning('应用名称不能为空')
+    return
+  }
+  if (appName === (app.appName || '')) {
+    closeRenameModal()
+    return
+  }
+  renameSubmitting.value = true
+  try {
+    const res = await updateApp({
+      id: app.id,
+      appName,
+    })
+    if (res.data.code === 0) {
+      sidebarApps.value = sidebarApps.value.map((item) =>
+        String(item.id) === String(app.id) ? { ...item, appName } : item,
+      )
+      window.dispatchEvent(new CustomEvent('app-name-updated', {
+        detail: {
+          appId: String(app.id),
+          appName,
+        },
+      }))
+      message.success('应用名称已更新')
+      renameModalOpen.value = false
+      renamingApp.value = undefined
+      renameInput.value = ''
+      return
+    }
+    message.error('修改失败：' + res.data.message)
+  } catch (error) {
+    console.error('修改应用名称失败：', error)
+    message.error('修改失败，请重试')
+  } finally {
+    renameSubmitting.value = false
+  }
+}
+
 const deleteSidebarApp = async (appId: string | number | undefined) => {
   if (!appId) {
     return
@@ -304,6 +415,44 @@ watch(
   background: var(--manus-sidebar);
   border-right: 1px solid var(--manus-border);
   padding: 12px 8px;
+  transition:
+    width 180ms ease,
+    padding 180ms ease;
+}
+
+.manus-sidebar--collapsed {
+  width: var(--manus-sidebar-collapsed-width);
+  padding: 12px 8px;
+}
+
+.manus-sidebar--collapsed .sidebar-brand {
+  justify-content: center;
+  padding: 0;
+}
+
+.manus-sidebar--collapsed .brand-link {
+  display: none;
+}
+
+.manus-sidebar--collapsed .nav-item,
+.manus-sidebar--collapsed .task-item {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  justify-content: center;
+  padding: 0;
+}
+
+.manus-sidebar--collapsed .sidebar-nav,
+.manus-sidebar--collapsed .sidebar-section,
+.manus-sidebar--collapsed .sidebar-footer {
+  display: none;
+}
+
+.manus-sidebar--collapsed .nav-item span,
+.manus-sidebar--collapsed .nav-badge,
+.manus-sidebar--collapsed .task-item span {
+  display: none;
 }
 
 .sidebar-brand,
@@ -326,13 +475,6 @@ watch(
   gap: 8px;
   font-weight: 650;
   color: var(--manus-text);
-}
-
-.logo {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  object-fit: cover;
 }
 
 .brand-title {
@@ -415,7 +557,7 @@ watch(
 .task-item-wrap {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 30px;
+  grid-template-columns: minmax(0, 1fr) 28px 28px;
   gap: 2px;
   padding: 0 2px 0 0;
 }
@@ -429,7 +571,7 @@ watch(
   background: transparent;
 }
 
-.task-delete-btn {
+.task-action-btn {
   width: 26px;
   height: 28px;
   flex: none;
@@ -449,9 +591,18 @@ watch(
     color 160ms ease;
 }
 
-.task-item-wrap:hover .task-delete-btn,
-.task-delete-btn:focus-visible {
+.task-edit-btn {
+  opacity: 0;
+}
+
+.task-item-wrap:hover .task-action-btn,
+.task-action-btn:focus-visible {
   opacity: 1;
+}
+
+.task-edit-btn:hover {
+  background: #e8f1ff;
+  color: var(--manus-accent);
 }
 
 .task-delete-btn:hover {
@@ -468,6 +619,7 @@ watch(
   font-size: 11px;
 }
 
+.task-name,
 .task-item span {
   overflow: hidden;
   text-overflow: ellipsis;

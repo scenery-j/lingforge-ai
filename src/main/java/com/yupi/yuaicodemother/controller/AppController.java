@@ -223,6 +223,9 @@ public class AppController {
         if (appUpdateRequest == null || appUpdateRequest.getId() == null) {
             throw new BusinessException(ErrorCode.PARAMS_ERROR);
         }
+        String appName = appUpdateRequest.getAppName();
+        ThrowUtils.throwIf(StrUtil.isBlank(appName), ErrorCode.PARAMS_ERROR, "应用名称不能为空");
+        ThrowUtils.throwIf(appName.length() > 40, ErrorCode.PARAMS_ERROR, "应用名称不能超过 40 个字符");
         User loginUser = userService.getLoginUser(request);
         long id = appUpdateRequest.getId();
         // 判断是否存在
@@ -234,7 +237,7 @@ public class AppController {
         }
         App app = new App();
         app.setId(id);
-        app.setAppName(appUpdateRequest.getAppName());
+        app.setAppName(appName.trim());
         // 设置编辑时间
         app.setEditTime(LocalDateTime.now());
         boolean result = appService.updateById(app);

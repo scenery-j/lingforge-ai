@@ -5,7 +5,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { EditorState, type Extension } from '@codemirror/state'
-import { EditorView, keymap } from '@codemirror/view'
+import { EditorView, keymap, lineNumbers } from '@codemirror/view'
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
 import { javascript } from '@codemirror/lang-javascript'
@@ -69,6 +69,13 @@ const editorTheme = EditorView.theme(
       backgroundColor: '#0b1220',
       color: '#64748b',
       border: 'none',
+      padding: '10px 0',
+      userSelect: 'none',
+    },
+    '.cm-lineNumbers .cm-gutterElement': {
+      minWidth: '36px',
+      padding: '0 10px 0 12px',
+      textAlign: 'right',
     },
     '.cm-activeLineGutter, .cm-activeLine': {
       backgroundColor: 'rgba(59, 130, 246, 0.12)',
@@ -115,6 +122,7 @@ const createEditor = () => {
       doc: props.content || '',
       extensions: [
         history(),
+        lineNumbers(),
         keymap.of([...defaultKeymap, ...historyKeymap]),
         EditorView.editable.of(false),
         EditorView.lineWrapping,
