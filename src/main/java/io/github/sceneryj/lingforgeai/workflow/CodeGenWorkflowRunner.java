@@ -106,12 +106,19 @@ public class CodeGenWorkflowRunner {
                                                   WorkflowOutputState outputState,
                                                   Long appId,
                                                   CodeGenTypeEnum codeGenType) {
-        if (StrUtil.isBlank(text) || isPunctuationOnly(text)) {
+        if (shouldDropTextChunk(text, output)) {
             return Flux.empty();
         }
         outputState.addEventKind("stream_text");
         return Flux.just(WorkflowStreamEvent.text(output.node(), text)
                 .withRuntimeDefaults(appId, codeGenType.getValue(), output.node()));
+    }
+
+    private boolean shouldDropTextChunk(String text, NodeOutput output) {
+        if ("general_chat".equals(output.node())) {
+            return text == null || text.isEmpty();
+        }
+        return StrUtil.isBlank(text) || isPunctuationOnly(text);
     }
 
     private boolean isPunctuationOnly(String text) {

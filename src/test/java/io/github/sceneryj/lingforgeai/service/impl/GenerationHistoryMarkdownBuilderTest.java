@@ -116,6 +116,25 @@ class GenerationHistoryMarkdownBuilderTest {
         Assertions.assertFalse(markdown.contains("-实现"));
     }
 
+    @Test
+    void generalChatShouldPersistOnlyAssistantAnswer() throws Exception {
+        Object builder = newHistoryBuilder("使用", "你是什么模型？");
+
+        for (String token : new String[]{"## 标题", "\n\n", "| A | B |", "\n", "| --- | --- |", "\n", "| 1 | 2 |"}) {
+            appendClientEvent(builder, WorkflowStreamEvent.text("general_chat", token)
+                    .withRuntimeDefaults(1L, "html", "general_chat"));
+        }
+
+        String markdown = buildSuccessMessage(builder);
+
+        Assertions.assertEquals("""
+                ## 标题
+
+                | A | B |
+                | --- | --- |
+                | 1 | 2 |""", markdown);
+    }
+
     private Object newHistoryBuilder(String appName, String userMessage) throws Exception {
         Class<?> builderClass = Class.forName(AppServiceImpl.class.getName() + "$GenerationHistoryMarkdownBuilder");
         Constructor<?> constructor = builderClass.getDeclaredConstructor(String.class, String.class);

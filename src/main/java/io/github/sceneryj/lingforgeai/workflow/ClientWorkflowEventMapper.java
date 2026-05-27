@@ -25,6 +25,8 @@ public class ClientWorkflowEventMapper {
     public static final String ERROR = "error";
 
     private static final String NODE_GENERAL_CHAT = "general_chat";
+    private static final String NODE_LOAD_MEMORY = "load_memory";
+    private static final String NODE_INTENT_ROUTER = "intent_router";
     private static final String EVENT_STREAM_TEXT = "stream_text";
     private static final String EVENT_STEP = "chat_step";
     private static final String EVENT_STEP_DETAIL = "step_detail";
@@ -61,13 +63,20 @@ public class ClientWorkflowEventMapper {
     }
 
     private WorkflowStreamEvent toMessageDelta(WorkflowStreamEvent event) {
-        if (StrUtil.isBlank(event.displayText()) || shouldHideStreamText(event)) {
+        if (shouldHideMessageDelta(event)) {
             return null;
         }
         return clientBuilder(event, MESSAGE_DELTA)
                 .displayText(event.displayText())
                 .payload(Map.of())
                 .build();
+    }
+
+    private boolean shouldHideMessageDelta(WorkflowStreamEvent event) {
+        if (NODE_GENERAL_CHAT.equals(event.node())) {
+            return event.displayText() == null || event.displayText().isEmpty();
+        }
+        return StrUtil.isBlank(event.displayText()) || shouldHideStreamText(event);
     }
 
     private boolean shouldHideStreamText(WorkflowStreamEvent event) {
@@ -81,6 +90,9 @@ public class ClientWorkflowEventMapper {
     }
 
     private WorkflowStreamEvent toStep(WorkflowStreamEvent event) {
+        if (shouldHideInternalStep(event)) {
+            return null;
+        }
         String title = resolveStepTitle(event);
         if (StrUtil.isBlank(title)) {
             return null;
@@ -101,6 +113,9 @@ public class ClientWorkflowEventMapper {
     }
 
     private WorkflowStreamEvent toStepDetail(WorkflowStreamEvent event) {
+        if (shouldHideInternalStep(event)) {
+            return null;
+        }
         if (StrUtil.isBlank(event.displayText())) {
             return null;
         }
@@ -112,6 +127,13 @@ public class ClientWorkflowEventMapper {
                 .displayText(event.displayText())
                 .payload(payload)
                 .build();
+    }
+
+    private boolean shouldHideInternalStep(WorkflowStreamEvent event) {
+        String node = StrUtil.blankToDefault(event.node(), "");
+        return NODE_LOAD_MEMORY.equals(node)
+                || NODE_INTENT_ROUTER.equals(node)
+                || NODE_GENERAL_CHAT.equals(node);
     }
 
     private WorkflowStreamEvent toFileChanged(WorkflowStreamEvent event) {

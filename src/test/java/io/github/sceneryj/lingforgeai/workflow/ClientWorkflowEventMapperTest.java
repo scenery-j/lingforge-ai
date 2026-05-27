@@ -102,4 +102,56 @@ class ClientWorkflowEventMapperTest {
         Assertions.assertEquals(ClientWorkflowEventMapper.STEP_DETAIL, clientEvent.eventType());
         Assertions.assertEquals("正在分析选中元素和影响范围。", clientEvent.displayText());
     }
+
+    @Test
+    void generalChatShouldHideInternalWorkflowStepsButExposeAnswerText() {
+        Assertions.assertNull(mapper.toClientEvent(WorkflowStreamEvent.step(
+                1L,
+                "html",
+                "load_memory",
+                1,
+                "加载项目上下文",
+                Map.of()
+        ), false));
+        Assertions.assertNull(mapper.toClientEvent(WorkflowStreamEvent.stepDetail(
+                1L,
+                "html",
+                "intent_router",
+                2,
+                "判定本轮意图为 general_chat，将作为普通对话回复。"
+        ), false));
+        Assertions.assertNull(mapper.toClientEvent(WorkflowStreamEvent.step(
+                1L,
+                "html",
+                "general_chat",
+                3,
+                "对话回复",
+                Map.of("intent", "general_chat")
+        ), false));
+
+        WorkflowStreamEvent answer = mapper.toClientEvent(
+                WorkflowStreamEvent.text("general_chat", "我是 Codex。")
+                        .withRuntimeDefaults(1L, "html", "general_chat"),
+                false
+        );
+
+        Assertions.assertNotNull(answer);
+        Assertions.assertEquals(ClientWorkflowEventMapper.MESSAGE_DELTA, answer.eventType());
+        Assertions.assertEquals("我是 Codex。", answer.displayText());
+    }
+
+    @Test
+    void generalChatShouldExposeMarkdownStructuralTokens() {
+        for (String token : new String[]{"\n", "|", "---"}) {
+            WorkflowStreamEvent clientEvent = mapper.toClientEvent(
+                    WorkflowStreamEvent.text("general_chat", token)
+                            .withRuntimeDefaults(1L, "html", "general_chat"),
+                    false
+            );
+
+            Assertions.assertNotNull(clientEvent);
+            Assertions.assertEquals(ClientWorkflowEventMapper.MESSAGE_DELTA, clientEvent.eventType());
+            Assertions.assertEquals(token, clientEvent.displayText());
+        }
+    }
 }

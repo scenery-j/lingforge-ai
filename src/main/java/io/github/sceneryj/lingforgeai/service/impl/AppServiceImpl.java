@@ -223,8 +223,9 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
         private final Map<Integer, StepRecord> steps = new java.util.LinkedHashMap<>();
         private final List<FileChangeRecord> fileChanges = new ArrayList<>();
         private final String userMessage;
-        private String lastAssistantText = "";
+        private final StringBuilder assistantText = new StringBuilder();
         private boolean hasError;
+        private boolean hasGenerationActivity;
 
         private GenerationHistoryMarkdownBuilder(String appName, String userMessage) {
             this.userMessage = userMessage;
@@ -242,6 +243,12 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
                 hasError = true;
             }
             String eventType = StrUtil.blankToDefault(event.eventType(), "");
+            if (ClientWorkflowEventMapper.MESSAGE_DELTA.equals(eventType)) {
+                if (NODE_GENERAL_CHAT.equals(event.node())) {
+                    assistantText.append(StrUtil.nullToDefault(event.displayText(), ""));
+                }
+                return;
+            }
             if (ClientWorkflowEventMapper.STEP_DETAIL.equals(eventType)) {
                 String detailContent = StrUtil.nullToDefault(event.displayText(), "");
                 if (detailContent.isEmpty()) {
@@ -255,13 +262,14 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
                 return;
             }
             switch (eventType) {
-                case ClientWorkflowEventMapper.MESSAGE_DELTA -> {
-                    if (NODE_GENERAL_CHAT.equals(event.node())) {
-                        lastAssistantText = content;
-                    }
+                case ClientWorkflowEventMapper.STEP -> {
+                    hasGenerationActivity = true;
+                    appendStep(event, content);
                 }
-                case ClientWorkflowEventMapper.STEP -> appendStep(event, content);
-                case ClientWorkflowEventMapper.FILE_CHANGED -> appendFileChange(event, content);
+                case ClientWorkflowEventMapper.FILE_CHANGED -> {
+                    hasGenerationActivity = true;
+                    appendFileChange(event, content);
+                }
                 case ClientWorkflowEventMapper.ERROR -> {
                     hasError = true;
                     markdown.append("## 生成失败\n\n").append(content).append("\n\n");
@@ -278,9 +286,13 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
             if (hasError) {
                 return buildFailureMessage("工作流执行过程中出现错误，已停止后续步骤。");
             }
+            String assistantReply = assistantText.toString();
+            if (!hasGenerationActivity && StrUtil.isNotBlank(assistantReply)) {
+                return assistantReply.strip();
+            }
             StringBuilder builder = new StringBuilder();
-            if (StrUtil.isNotBlank(lastAssistantText)) {
-                builder.append(lastAssistantText).append("\n\n");
+            if (StrUtil.isNotBlank(assistantReply)) {
+                builder.append(assistantReply.strip()).append("\n\n");
             }
             builder.append("## 本轮需求\n\n")
                     .append(userMessage)
@@ -292,8 +304,9 @@ public class AppServiceImpl extends ServiceImpl<AppMapper, App> implements AppSe
 
         private String buildFailureMessage(String errorMessage) {
             StringBuilder builder = new StringBuilder();
-            if (StrUtil.isNotBlank(lastAssistantText)) {
-                builder.append(lastAssistantText).append("\n\n");
+            String assistantReply = assistantText.toString();
+            if (StrUtil.isNotBlank(assistantReply)) {
+                builder.append(assistantReply.strip()).append("\n\n");
             }
             builder.append("## 本轮需求\n\n")
                     .append(userMessage)
