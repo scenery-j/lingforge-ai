@@ -2,6 +2,25 @@
 
 LingForge AI 是一个面向 AI 应用生成的开源工作台。用户用自然语言描述需求，系统会自动完成需求理解、方案规划、代码生成、构建检查、可视化修改、预览部署和源码下载，适合用来探索 AI Agent、AI 工作流和零代码应用生成平台的工程化实现。
 
+## 界面预览
+
+### 首页工作台
+
+![img.png](docs/images/应用首页.png)
+
+### 登录页
+
+![img.png](docs/images/登录页.png)
+
+### 应用生成中
+![img.png](docs/images/应用生成中.png)
+
+### 代码预览
+![img.png](docs/images/代码预览.png)
+
+### 项目预览
+![img.png](docs/images/项目预览.png)
+
 ## 核心能力
 
 - **自然语言生成应用**：根据用户需求自动选择 HTML、多文件或 Vue 工程生成模式。
