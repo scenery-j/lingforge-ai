@@ -1,0 +1,160 @@
+package io.github.sceneryj.lingforgeai.service.impl;
+
+import cn.hutool.core.collection.CollUtil;
+import cn.hutool.core.util.StrUtil;
+import com.mybatisflex.core.paginate.Page;
+import com.mybatisflex.core.query.QueryWrapper;
+import com.mybatisflex.spring.service.impl.ServiceImpl;
+import io.github.sceneryj.lingforgeai.constant.UserConstant;
+import io.github.sceneryj.lingforgeai.exception.ErrorCode;
+import io.github.sceneryj.lingforgeai.exception.ThrowUtils;
+import io.github.sceneryj.lingforgeai.model.dto.chathistory.ChatHistoryQueryRequest;
+import io.github.sceneryj.lingforgeai.model.entity.App;
+import io.github.sceneryj.lingforgeai.model.entity.ChatHistory;
+import io.github.sceneryj.lingforgeai.mapper.ChatHistoryMapper;
+import io.github.sceneryj.lingforgeai.model.entity.User;
+import io.github.sceneryj.lingforgeai.model.enums.ChatHistoryMessageTypeEnum;
+import io.github.sceneryj.lingforgeai.service.AppService;
+import io.github.sceneryj.lingforgeai.service.ChatHistoryService;
+import jakarta.annotation.Resource;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.annotation.Lazy;
+import org.springframework.stereotype.Service;
+
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 对话历史 服务层实现。
+ *
+ * @author LingForge AI Contributors
+ */
+@Service
+@Slf4j
+public class ChatHistoryServiceImpl extends ServiceImpl<ChatHistoryMapper, ChatHistory> implements ChatHistoryService {
+
+    @Resource
+    @Lazy
+    private AppService appService;
+
+    @Override
+    public boolean addChatMessage(Long appId, String message, String messageType, Long userId) {
+        return addChatEvent(appId, messageType, null, message, message, null, userId);
+    }
+
+    @Override
+    public boolean addChatEvent(Long appId,
+                                String messageType,
+                                String eventType,
+                                String message,
+                                String displayText,
+                                String eventData,
+                                Long userId) {
+        // 基础校验
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用ID不能为空");
+        ThrowUtils.throwIf(StrUtil.isBlank(message), ErrorCode.PARAMS_ERROR, "消息内容不能为空");
+        ThrowUtils.throwIf(StrUtil.isBlank(messageType), ErrorCode.PARAMS_ERROR, "消息类型不能为空");
+        ThrowUtils.throwIf(userId == null || userId <= 0, ErrorCode.PARAMS_ERROR, "用户ID不能为空");
+        // 验证消息类型是否有效
+        ChatHistoryMessageTypeEnum messageTypeEnum = ChatHistoryMessageTypeEnum.getEnumByValue(messageType);
+        ThrowUtils.throwIf(messageTypeEnum == null, ErrorCode.PARAMS_ERROR, "不支持的消息类型");
+        // 插入数据库
+        ChatHistory chatHistory = ChatHistory.builder()
+                .appId(appId)
+                .message(message)
+                .displayText(StrUtil.blankToDefault(displayText, message))
+                .messageType(messageType)
+                .eventType(eventType)
+                .eventData(eventData)
+                .userId(userId)
+                .build();
+        return this.save(chatHistory);
+    }
+
+    @Override
+    public boolean deleteByAppId(Long appId) {
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用ID不能为空");
+        QueryWrapper queryWrapper = QueryWrapper.create()
+                .eq("appId", appId);
+        return this.remove(queryWrapper);
+    }
+
+    @Override
+    public Page<ChatHistory> listAppChatHistoryByPage(Long appId, int pageSize,
+                                                      LocalDateTime lastCreateTime,
+                                                      User loginUser) {
+        ThrowUtils.throwIf(appId == null || appId <= 0, ErrorCode.PARAMS_ERROR, "应用ID不能为空");
+        ThrowUtils.throwIf(pageSize <= 0 || pageSize > 50, ErrorCode.PARAMS_ERROR, "页面大小必须在1-50之间");
+        ThrowUtils.throwIf(loginUser == null, ErrorCode.NOT_LOGIN_ERROR);
+        // 验证权限：只有应用创建者和管理员可以查看
+        App app = appService.getById(appId);
+        ThrowUtils.throwIf(app == null, ErrorCode.NOT_FOUND_ERROR, "应用不存在");
+        boolean isAdmin = UserConstant.ADMIN_ROLE.equals(loginUser.getUserRole());
+        boolean isCreator = app.getUserId().equals(loginUser.getId());
+        ThrowUtils.throwIf(!isAdmin && !isCreator, ErrorCode.NO_AUTH_ERROR, "无权查看该应用的对话历史");
+        // 构建查询条件
+        ChatHistoryQueryRequest queryRequest = new ChatHistoryQueryRequest();
+        queryRequest.setAppId(appId);
+        queryRequest.setLastCreateTime(lastCreateTime);
+        QueryWrapper queryWrapper = this.getQueryWrapper(queryRequest);
+        // 查询数据
+        return this.page(Page.of(1, pageSize), queryWrapper);
+    }
+
+    @Override
+    public List<ChatHistory> listRecentChatHistory(Long appId, int maxCount) {
+        QueryWrapper queryWrapper = QueryWrapper.create()
+                .eq(ChatHistory::getAppId, appId)
+                .orderBy(ChatHistory::getCreateTime, false)
+                .limit(1, maxCount);
+        List<ChatHistory> historyList = this.list(queryWrapper);
+        if (CollUtil.isEmpty(historyList)) {
+            return List.of();
+        }
+        return historyList.reversed();
+    }
+
+    /**
+     * 获取查询包装类
+     *
+     * @param chatHistoryQueryRequest
+     * @return
+     */
+    @Override
+    public QueryWrapper getQueryWrapper(ChatHistoryQueryRequest chatHistoryQueryRequest) {
+        QueryWrapper queryWrapper = QueryWrapper.create();
+        if (chatHistoryQueryRequest == null) {
+            return queryWrapper;
+        }
+        Long id = chatHistoryQueryRequest.getId();
+        String message = chatHistoryQueryRequest.getMessage();
+        String displayText = chatHistoryQueryRequest.getDisplayText();
+        String messageType = chatHistoryQueryRequest.getMessageType();
+        String eventType = chatHistoryQueryRequest.getEventType();
+        Long appId = chatHistoryQueryRequest.getAppId();
+        Long userId = chatHistoryQueryRequest.getUserId();
+        LocalDateTime lastCreateTime = chatHistoryQueryRequest.getLastCreateTime();
+        String sortField = chatHistoryQueryRequest.getSortField();
+        String sortOrder = chatHistoryQueryRequest.getSortOrder();
+        // 拼接查询条件
+        queryWrapper.eq("id", id)
+                .like("message", message)
+                .like("displayText", displayText)
+                .eq("messageType", messageType)
+                .eq("eventType", eventType)
+                .eq("appId", appId)
+                .eq("userId", userId);
+        // 游标查询逻辑 - 只使用 createTime 作为游标
+        if (lastCreateTime != null) {
+            queryWrapper.lt("createTime", lastCreateTime);
+        }
+        // 排序
+        if (StrUtil.isNotBlank(sortField)) {
+            queryWrapper.orderBy(sortField, "ascend".equals(sortOrder));
+        } else {
+            // 默认按创建时间降序排列
+            queryWrapper.orderBy("createTime", false);
+        }
+        return queryWrapper;
+    }
+}

@@ -49,7 +49,7 @@ springdoc:
   group-configs:
     - group: 'default'
       paths-to-match: '/**'
-      packages-to-scan: com.yupi.yuaicodemother.controller
+      packages-to-scan: io.github.sceneryj.lingforgeai.controller
 # knife4j
 knife4j:
   enable: true

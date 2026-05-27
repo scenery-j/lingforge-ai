@@ -40,7 +40,7 @@ LingForge AI 是一个面向 AI 应用生成的开源工作台。用户用自然
 
 ```text
 .
-├── src/main/java/com/yupi/yuaicodemother
+├── src/main/java/io/github/sceneryj/lingforgeai
 │   ├── ai                 # AI 服务、工具调用、记忆工厂
 │   ├── controller         # REST / SSE 接口
 │   ├── core               # 代码生成、解析、保存、构建核心逻辑
