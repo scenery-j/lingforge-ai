@@ -1,0 +1,77 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<configuration scan="true" scanPeriod="60 seconds">
+    <!--
+        后端日志配置说明：
+        1. 使用 logback-spring.xml，让 Spring Boot 启动早期日志、运行期日志和业务日志统一进入 Logback。
+        2. 默认写入项目根目录 logs/，可通过环境变量 LOG_HOME=/path/to/logs 覆盖。
+        3. 运行中的日志文件不会提交到 Git，logs/ 已在 .gitignore 中忽略。
+    -->
+    <springProperty scope="context" name="APP_NAME" source="spring.application.name" defaultValue="lingforge-ai-backend"/>
+    <property name="LOG_HOME" value="${LOG_HOME:-logs}"/>
+
+    <!-- 文件日志使用无颜色格式，便于 grep、归档和日志平台采集。 -->
+    <property name="LOG_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] %-5level %logger{36} - %msg%n"/>
+
+    <!-- 控制台保留高亮格式，方便本地开发时直接阅读。 -->
+    <property name="CONSOLE_LOG_PATTERN"
+              value="%d{yyyy-MM-dd HH:mm:ss.SSS} %highlight(%-5level) [%thread] %cyan(%logger{36}) - %msg%n"/>
+
+    <!-- 控制台输出：开发调试时即时查看。 -->
+    <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+        <encoder charset="UTF-8">
+            <pattern>${CONSOLE_LOG_PATTERN}</pattern>
+        </encoder>
+    </appender>
+
+    <!--
+        全量文件日志：
+        - 当前文件：logs/lingforge-ai-backend.log
+        - 内容：INFO 及以上级别的应用启动、接口请求、工作流节点、构建过程、异常堆栈等。
+        - 滚动：每天切分；单文件超过 50MB 时追加序号；保留 30 天；总大小最多 2GB。
+    -->
+    <appender name="FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_HOME}/${APP_NAME}.log</file>
+        <encoder charset="UTF-8">
+            <pattern>${LOG_PATTERN}</pattern>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_HOME}/archive/${APP_NAME}.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>50MB</maxFileSize>
+            <maxHistory>30</maxHistory>
+            <totalSizeCap>2GB</totalSizeCap>
+        </rollingPolicy>
+    </appender>
+
+    <!--
+        错误文件日志：
+        - 当前文件：logs/lingforge-ai-backend-error.log
+        - 内容：只保留 ERROR 及以上级别，便于快速定位启动失败、构建失败、接口异常等问题。
+        - 滚动：每天切分；单文件超过 20MB 时追加序号；保留 60 天；总大小最多 1GB。
+    -->
+    <appender name="ERROR_FILE" class="ch.qos.logback.core.rolling.RollingFileAppender">
+        <file>${LOG_HOME}/${APP_NAME}-error.log</file>
+        <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+            <level>ERROR</level>
+        </filter>
+        <encoder charset="UTF-8">
+            <pattern>${LOG_PATTERN}</pattern>
+        </encoder>
+        <rollingPolicy class="ch.qos.logback.core.rolling.SizeAndTimeBasedRollingPolicy">
+            <fileNamePattern>${LOG_HOME}/archive/${APP_NAME}-error.%d{yyyy-MM-dd}.%i.log.gz</fileNamePattern>
+            <maxFileSize>20MB</maxFileSize>
+            <maxHistory>60</maxHistory>
+            <totalSizeCap>1GB</totalSizeCap>
+        </rollingPolicy>
+    </appender>
+
+    <!-- Graph 节点执行器内部日志较密集，默认降低到 WARN，业务节点自身日志仍按 INFO 输出。 -->
+    <logger name="com.alibaba.cloud.ai.graph.executor.NodeExecutor" level="WARN"/>
+
+    <!-- root 负责把所有未单独声明 logger 的日志同时写入控制台、全量文件和错误文件。 -->
+    <root level="INFO">
+        <appender-ref ref="CONSOLE"/>
+        <appender-ref ref="FILE"/>
+        <appender-ref ref="ERROR_FILE"/>
+    </root>
+</configuration>

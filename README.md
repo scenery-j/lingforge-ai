@@ -205,6 +205,17 @@ npm run dev
 http://localhost:5173
 ```
 
+### 6. 查看日志
+
+后端默认将运行日志写入：
+
+```text
+logs/lingforge-ai-backend.log
+logs/lingforge-ai-backend-error.log
+```
+
+日志目录可通过 `LOG_HOME` 环境变量覆盖。更多说明见：[后端日志文件说明](docs/architecture/logging.md)。
+
 ## 常用命令
 
 后端：

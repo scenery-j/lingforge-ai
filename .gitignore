@@ -2,6 +2,7 @@
 .worktrees
 application-local.yml
 tmp
+logs
 
 HELP.md
 target/
