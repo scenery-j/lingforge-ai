@@ -73,7 +73,7 @@ class VueProjectBuilderTest {
 
     @Test
     void previewBuildAddsDataLocToDistWithoutChangingVueSource() throws Exception {
-        Path frontendNodeModules = Path.of("yu-ai-code-mother-frontend", "node_modules").toAbsolutePath();
+        Path frontendNodeModules = Path.of("lingforge-ai-frontend", "node_modules").toAbsolutePath();
         if (!Files.exists(frontendNodeModules.resolve("vite")) || !Files.exists(frontendNodeModules.resolve("vue"))) {
             return;
         }
@@ -136,7 +136,7 @@ class VueProjectBuilderTest {
 
     @Test
     void previewBuildKeepsSelfClosingTagsValid() throws Exception {
-        Path frontendNodeModules = Path.of("yu-ai-code-mother-frontend", "node_modules").toAbsolutePath();
+        Path frontendNodeModules = Path.of("lingforge-ai-frontend", "node_modules").toAbsolutePath();
         if (!Files.exists(frontendNodeModules.resolve("vite")) || !Files.exists(frontendNodeModules.resolve("vue"))) {
             return;
         }
@@ -187,7 +187,7 @@ class VueProjectBuilderTest {
 
     @Test
     void previewBuildKeepsGreaterThanInsideAttributeExpressionsValid() throws Exception {
-        Path frontendNodeModules = Path.of("yu-ai-code-mother-frontend", "node_modules").toAbsolutePath();
+        Path frontendNodeModules = Path.of("lingforge-ai-frontend", "node_modules").toAbsolutePath();
         if (!Files.exists(frontendNodeModules.resolve("vite")) || !Files.exists(frontendNodeModules.resolve("vue"))) {
             return;
         }
@@ -242,7 +242,7 @@ class VueProjectBuilderTest {
 
     @Test
     void previewBuildHandlesMultilineDirectivesAndSkipsComponentEntryTags() throws Exception {
-        Path frontendNodeModules = Path.of("yu-ai-code-mother-frontend", "node_modules").toAbsolutePath();
+        Path frontendNodeModules = Path.of("lingforge-ai-frontend", "node_modules").toAbsolutePath();
         if (!Files.exists(frontendNodeModules.resolve("vite")) || !Files.exists(frontendNodeModules.resolve("vue"))) {
             return;
         }

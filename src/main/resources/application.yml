@@ -1,6 +1,6 @@
 spring:
   application:
-    name: yu-ai-code-mother-backend
+    name: lingforge-ai-backend
   # session 配置
   session:
     store-type: redis

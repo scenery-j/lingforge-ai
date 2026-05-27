@@ -17,7 +17,7 @@ class VueProjectBuildNodeTest {
         VueProjectBuilder builder = new StubVueProjectBuilder(
                 new VueProjectBuilder.BuildResult(false,
                         "npm run build 执行失败，退出码: 1\n" +
-                                "/Users/scenery/Documents/Java/IdeaWorkSpace/yu-ai-code-mother/tmp/code_output/vue_project_414434338531594240/src/pages/AboutPage.vue:18:19")
+                                "/Users/scenery/Documents/Java/IdeaWorkSpace/lingforge-ai/tmp/code_output/vue_project_414434338531594240/src/pages/AboutPage.vue:18:19")
         );
         VueProjectBuildNode node = new VueProjectBuildNode(builder);
 
@@ -31,7 +31,7 @@ class VueProjectBuildNodeTest {
         String fingerprint = (String) result.get(CodeGenWorkflowState.LAST_FAILURE_FINGERPRINT);
         Assertions.assertNotNull(fingerprint);
         Assertions.assertTrue(fingerprint.contains("<path>"));
-        Assertions.assertFalse(fingerprint.contains("/Users/scenery/Documents/Java/IdeaWorkSpace/yu-ai-code-mother"));
+        Assertions.assertFalse(fingerprint.contains("/Users/scenery/Documents/Java/IdeaWorkSpace/lingforge-ai"));
         Assertions.assertFalse(fingerprint.contains("414434338531594240"));
     }
 
@@ -40,7 +40,7 @@ class VueProjectBuildNodeTest {
         VueProjectBuilder builder = new StubVueProjectBuilder(
                 new VueProjectBuilder.BuildResult(false,
                         "npm run build 执行失败，退出码: 1\n" +
-                                "/Users/scenery/Documents/Java/IdeaWorkSpace/yu-ai-code-mother/tmp/code_output/vue_project_414434338531594240/src/pages/AboutPage.vue:18:19")
+                                "/Users/scenery/Documents/Java/IdeaWorkSpace/lingforge-ai/tmp/code_output/vue_project_414434338531594240/src/pages/AboutPage.vue:18:19")
         );
         VueProjectBuildNode node = new VueProjectBuildNode(builder);
 

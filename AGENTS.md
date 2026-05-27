@@ -16,7 +16,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
 ./mvnw test                                                  # 运行所有测试
 ./mvnw test -Dtest=ClassName                                # 运行单个测试类
 
-# 前端（目录: yu-ai-code-mother-frontend）
+# 前端（目录: lingforge-ai-frontend）
 npm run dev        # 启动前端开发服务器（Vite，代理 /api 到 localhost:8123）
 npm run build      # 类型检查 + 构建
 npm run lint       # ESLint 检查并修复
