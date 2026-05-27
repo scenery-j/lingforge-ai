@@ -47,7 +47,7 @@ import java.util.Map;
  * 生成代码接口使用 SSE 返回，每个业务 chunk 都包装为 {@code {"d": "..."} }，
  * 最后额外发送 {@code done} 事件，前端据此判断流结束。</p>
  *
- * @author <a href="https://github.com/liyupi">程序员鱼皮</a>
+ * @author LingForge AI Contributors
  */
 @Slf4j
 @RestController

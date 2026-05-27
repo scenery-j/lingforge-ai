@@ -1,12 +1,12 @@
 # 数据库初始化
-# @author <a href="https://github.com/liyupi">程序员鱼皮</a>
-# @from <a href="https://codefather.cn">编程导航学习圈</a>
+# @author LingForge AI Contributors
+# @from <a href="https://github.com/scenery-j/lingforge-ai">LingForge AI</a>
 
 -- 创建库
-create database if not exists yu_ai_code_mother;
+create database if not exists lingforge_ai;
 
 -- 切换库
-use yu_ai_code_mother;
+use lingforge_ai;
 
 -- 用户表
 -- 以下是建表语句

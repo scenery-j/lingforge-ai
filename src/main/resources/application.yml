@@ -9,7 +9,7 @@ spring:
   # mysql
   datasource:
     driver-class-name: com.mysql.cj.jdbc.Driver
-    url: jdbc:mysql://localhost:3306/yu_ai_code_mother
+    url: jdbc:mysql://localhost:3306/lingforge_ai
     username: root
     password: root
   # redis
@@ -25,8 +25,8 @@ spring:
       chat: openai
       embedding: none
     openai:
-      # Spring AI OpenAI 自动配置要求 api-key 非空；未显式注入环境变量时回退到本地开发 key。
-      api-key: ${AI_DEEPSEEK_API_KEY:${DEEPSEEK_API_KEY:sk-a53b310618714555a05dc167ec552057}}
+      # 请通过环境变量注入真实密钥，避免将敏感信息提交到仓库。
+      api-key: ${AI_DEEPSEEK_API_KEY:${DEEPSEEK_API_KEY:your-api-key}}
       base-url: ${AI_DEEPSEEK_BASE_URL:https://api.deepseek.com}
       chat:
         completions-path: /v1/chat/completions

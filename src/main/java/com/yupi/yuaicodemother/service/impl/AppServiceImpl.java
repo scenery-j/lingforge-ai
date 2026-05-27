@@ -56,7 +56,7 @@ import java.util.stream.Collectors;
  * 对话生成时调用 AI 代码生成门面，部署时处理 Vue 构建和静态资源复制。
  * Controller 只保留接口层职责，核心业务判断集中在该服务中。</p>
  *
- * @author <a href="https://github.com/liyupi">程序员鱼皮</a>
+ * @author LingForge AI Contributors
  */
 @Service
 @Slf4j
